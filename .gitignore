@@ -3,6 +3,7 @@ __pycache__/
 *.pyo
 .DS_Store
 *.png
+!screenshots/*.png
 _local/
 _probe*
 _dom.txt

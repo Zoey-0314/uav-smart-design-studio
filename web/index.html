@@ -71,6 +71,9 @@ input[type=range]{width:100%;accent-color:var(--accent);height:16px}
 .explodeRow{display:flex;align-items:center;gap:8px;margin:8px 0}
 .explodeRow input{flex:1}
 .legend .dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.ctrl .wide.demo.on{border-color:var(--accent);color:var(--accent);background:rgba(79,209,197,.16)}
+.route li{font-size:11px;color:var(--muted);line-height:1.8;font-family:var(--mono)}
+.route b{color:var(--accent);font-weight:500}
 </style>
 </head>
 <body>
@@ -107,7 +110,15 @@ input[type=range]{width:100%;accent-color:var(--accent);height:16px}
       <span class="val" id="explodeVal" style="font-family:var(--mono);font-size:11px;color:var(--accent)">0%</span></div>
     <div class="legend" id="explodeLegend"></div>
 
-    <h2>⑦ 导出</h2>
+    <h2>⑦ 空间航线演示 <span class="badge" id="routeBadge">待播放</span></h2>
+    <div class="legend">一键播放预编排的三维航线：起飞 → 前飞 → 爬升转弯 → 盘旋 → 下降 → 返航降落。飞机沿轨迹真实移动，可暂停/继续，也可随时接管手动操控。</div>
+    <div class="seg" style="margin-top:8px"><button id="btnRoute">▶ 播放航线</button><button id="btnRouteClear">清除轨迹</button></div>
+    <div class="explodeRow"><span style="font-size:11px;color:var(--muted)">进度</span>
+      <input type="range" id="routeRange" min="0" max="100" value="0">
+      <span class="val" id="routeVal" style="font-family:var(--mono);font-size:11px;color:var(--accent)">0%</span></div>
+    <div class="legend" id="routeDesc"></div>
+
+    <h2>⑧ 导出</h2>
     <div class="seg"><button id="exportJson">导出方案 JSON</button><button id="resetView">重置视角</button></div>
   </div>
 
@@ -120,20 +131,23 @@ input[type=range]{width:100%;accent-color:var(--accent);height:16px}
       <div class="row">姿态 P<b id="hPit">0</b>° R<b id="hRol">0</b>° Y<b id="hYaw">0</b>°</div>
       <div class="row">推重比 <b id="hTwr">–</b>　续航 <b id="hEnd">–</b>　评分 <b id="hScore">–</b></div>
       <div class="row" id="pauseRow" style="display:none;color:var(--warn)">⏸ 已暂停</div>
+      <div class="row" id="routeHud" style="display:none;color:var(--accent)">▶ 航线演示 <b id="routePct">0</b>% · <span id="routeLeg">起飞</span></div>
+      <div class="row" id="axisRow" style="display:none;color:var(--warn)">组合 <b id="axisText">–</b></div>
     </div>
-    <div class="hint">拖拽旋转 · 滚轮缩放 · <span class="kbd">WASD</span> 移动 · <span class="kbd">Q/E</span> 偏航 · <span class="kbd">空格</span> 上升 · <span class="kbd">Shift</span> 下降 · 可多键同时按</div>
+    <div class="hint">拖拽旋转 · 滚轮缩放 · <span class="kbd">WASD</span> 前后左右 · <span class="kbd">Q/E</span> 偏航 · <span class="kbd">空格/Shift</span> 升降 · 任意组合同时按</div>
     <div class="ctrl">
       <div class="r"><button id="btnF">↑前</button></div>
       <div class="r"><button id="btnL">←左</button><button id="btnB">↓后</button><button id="btnR">右→</button></div>
       <div class="r lift"><button id="btnUp">上升</button><button id="btnDown">下降</button><button id="btnYL">↺偏航</button><button id="btnYR">↻偏航</button></div>
       <div class="r"><button id="btnPause" class="wide">暂停</button><button id="btnExplode" class="wide acc">爆炸视图</button><button id="btnReset" class="wide">复位充电</button></div>
-      <div class="caption">按住持续操控 · 可同时按多个方向（含前进 + 上升）</div>
+      <div class="r"><button id="btnRouteStage" class="wide demo">▶ 航线演示</button><button id="btnAxis" class="wide demo">轴组合测试</button></div>
+      <div class="caption">按住持续操控 · 前后/左右/升降/偏航可任意组合同时按</div>
     </div>
   </div>
 </div>
 
 <div class="panel" style="margin:0 12px 12px">
-  <h2 style="margin-top:0">⑧ 性能指标（参数 → 表现，实时更新）</h2>
+  <h2 style="margin-top:0">⑨ 性能指标（参数 → 表现，实时更新）</h2>
   <div class="metrics">
     <div class="metric" id="mTwr"><div class="lab">推重比 T/W</div><div class="val" id="vTwr">–</div><div class="bar"><i id="bTwr"></i></div></div>
     <div class="metric" id="mEnd"><div class="lab">悬停续航</div><div class="val" id="vEnd">–</div><div class="bar"><i id="bEnd"></i></div></div>
@@ -198,8 +212,8 @@ const PART_GROUPS={
     cargo:{n:'货运舱',params:{payload:1200}},
   }},
 };
-const PART_COLORS={frame:'#3a4759',motor:'#8b98a9',prop:'#4fd1c5',battery:'#68d391',payload:'#f6ad55'};
-const PART_NAMES={frame:'机架',motor:'电机',prop:'螺旋桨',battery:'电池',payload:'任务载荷'};
+const PART_COLORS={shell:'#7aa2d0',frame:'#3a4759',battery:'#68d391',electronics:'#1f7a5a',motor:'#8b98a9',bearing:'#d9b26b',screw:'#c9d2de',esc:'#e05a4f',prop:'#4fd1c5',landing:'#95a5b8',payload:'#f6ad55'};
+const PART_NAMES={shell:'机身壳',frame:'机架',battery:'电池',electronics:'飞控/IMU',motor:'电机',bearing:'轴承',screw:'螺丝',esc:'电调',prop:'螺旋桨',landing:'起落架',payload:'任务载荷'};
 const $=id=>document.getElementById(id);
 
 function massBreakdown(p){
@@ -232,9 +246,10 @@ function solve(p){
 }
 
 /* ============ 状态 ============ */
-const state={params:{...DEFAULT},preset:'racer',m:null,running:true,explode:0,parts:{}};
+const state={params:{...DEFAULT},preset:'racer',m:null,running:true,explode:0,parts:{},route:{playing:false,t:0,curve:null,line:null,dots:[],dur:26,active:false}};
 const fly={x:0,y:0,z:0,vx:0,vy:0,vz:0,pitch:0,roll:0,yaw:0,tp:0,tr:0,ty:0,thr:0,bat:100,trail:[],dead:false};
-const keys={},btnHeld={},btnPointers={};
+const keys={},btnHeld={},btnPointers={},axisKeys=new Set();
+let axisTest=null;
 
 /* ============ Three.js 场景 ============ */
 const canvas=$('c');
@@ -249,12 +264,23 @@ sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-400;sun.shadow.camera.
 const grid=new THREE.GridHelper(2000,80,0x2a3a50,0x1a2534);grid.position.y=0;scene.add(grid);
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(2000,2000),new THREE.ShadowMaterial({opacity:.28}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
 
-const matFrame=new THREE.MeshStandardMaterial({color:0x556578,metalness:.35,roughness:.42});
-const matMotor=new THREE.MeshStandardMaterial({color:0x8b98a9,metalness:.8,roughness:.3});
-const matProp=new THREE.MeshStandardMaterial({color:0x4fd1c5,metalness:.3,roughness:.45,transparent:true,opacity:.85,side:THREE.DoubleSide});
-const matBattery=new THREE.MeshStandardMaterial({color:0x2f3b50,metalness:.25,roughness:.6});
-const matPayload=new THREE.MeshStandardMaterial({color:0xf6ad55,metalness:.3,roughness:.5});
-const matHub=new THREE.MeshStandardMaterial({color:0x1b2432,metalness:.5,roughness:.4});
+const matFrame=new THREE.MeshStandardMaterial({color:0x3a4759,metalness:.6,roughness:.38});       // 碳纤维机架
+const matFrame2=new THREE.MeshStandardMaterial({color:0x4a5a70,metalness:.55,roughness:.45});
+const matShell=new THREE.MeshStandardMaterial({color:0x243044,metalness:.28,roughness:.42});     // 机身外壳
+const matMotor=new THREE.MeshStandardMaterial({color:0x9aa7b8,metalness:.85,roughness:.22});     // 电机金属
+const matMotorDark=new THREE.MeshStandardMaterial({color:0x2d3846,metalness:.7,roughness:.35});
+const matProp=new THREE.MeshStandardMaterial({color:0x4fd1c5,metalness:.25,roughness:.38,side:THREE.DoubleSide});
+const matPropTip=new THREE.MeshStandardMaterial({color:0xe2fbf8,metalness:.2,roughness:.4,side:THREE.DoubleSide});
+const matBattery=new THREE.MeshStandardMaterial({color:0x1e2837,metalness:.2,roughness:.55});
+const matPayload=new THREE.MeshStandardMaterial({color:0xf6ad55,metalness:.3,roughness:.45});
+const matHub=new THREE.MeshStandardMaterial({color:0x161e2a,metalness:.5,roughness:.4});
+const matScrew=new THREE.MeshStandardMaterial({color:0xc9d2de,metalness:.9,roughness:.2});       // 螺丝
+const matBearing=new THREE.MeshStandardMaterial({color:0xd9b26b,metalness:.85,roughness:.28});   // 轴承
+const matPCB=new THREE.MeshStandardMaterial({color:0x1f7a5a,metalness:.15,roughness:.65});       // 飞控板
+const matChip=new THREE.MeshStandardMaterial({color:0x121820,metalness:.4,roughness:.5});        // 芯片
+const matWire=new THREE.MeshStandardMaterial({color:0xe05a4f,metalness:.05,roughness:.75});      // 导线
+const matGlass=new THREE.MeshStandardMaterial({color:0x0a1420,metalness:.75,roughness:.08});     // 镜头玻璃
+const matLED=new THREE.MeshBasicMaterial({color:0x4fd1c5});
 
 // 无人机整体分组: 位置/姿态作用于它, 螺旋桨各自自转
 const drone=new THREE.Group();scene.add(drone);
@@ -275,6 +301,44 @@ function clearGroup(g){
 }
 function box(w,h,d,mat,x,y,z,parent){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
 function cyl(r,h,mat,x,y,z,parent,seg=16){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,seg),mat);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;}
+// 圆角机身壳: 用带倒角的挤出轮廓, 比方盒更像真实机壳
+function rbox(w,h,d,r,mat,x,y,z,parent){
+  const rr=Math.max(.05,Math.min(r,w/2-.02,h/2-.02)),hw=w/2,hh=h/2;
+  const s=new THREE.Shape();
+  s.moveTo(-hw+rr,-hh);s.lineTo(hw-rr,-hh);s.quadraticCurveTo(hw,-hh,hw,-hh+rr);
+  s.lineTo(hw,hh-rr);s.quadraticCurveTo(hw,hh,hw-rr,hh);
+  s.lineTo(-hw+rr,hh);s.quadraticCurveTo(-hw,hh,-hw,hh-rr);
+  s.lineTo(-hw,-hh+rr);s.quadraticCurveTo(-hw,-hh,-hw+rr,-hh);
+  const dep=Math.max(.1,d-rr*2);
+  const g=new THREE.ExtrudeGeometry(s,{depth:dep,bevelEnabled:true,bevelThickness:rr,bevelSize:rr*.55,bevelSegments:3,curveSegments:10});
+  g.translate(0,0,-dep/2);
+  const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
+}
+function sphere(rx,ry,rz,mat,x,y,z,parent,seg=20){const g=new THREE.SphereGeometry(1,seg,Math.max(8,seg>>1));g.scale(rx,ry,rz);const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;}
+function torus(r,tube,mat,x,y,z,parent){const m=new THREE.Mesh(new THREE.TorusGeometry(r,tube,8,24),mat);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;}
+// 翼型桨叶: 根部宽、桨尖收窄, 带厚度
+function propBlade(R,mat,parent,phase){
+  const w=Math.max(.7,R*.24);
+  const s=new THREE.Shape();
+  s.moveTo(0,-w*.3);s.quadraticCurveTo(R*.42,-w,R*.94,-w*.26);
+  s.quadraticCurveTo(R*1.03,0,R*.94,w*.26);s.quadraticCurveTo(R*.42,w,0,w*.3);s.lineTo(0,-w*.3);
+  const g=new THREE.ExtrudeGeometry(s,{depth:.24,bevelEnabled:true,bevelSize:.08,bevelThickness:.06,bevelSegments:2,curveSegments:12});
+  g.rotateX(-Math.PI/2);g.rotateY(phase||0);
+  const m=new THREE.Mesh(g,mat);m.castShadow=true;parent.add(m);return m;
+}
+// 十字槽螺丝
+function screwAt(r,h,mat,x,y,z,parent){
+  const g=new THREE.Group();g.position.set(x,y,z);
+  cyl(r,h,mat,0,0,0,g,12);
+  box(r*1.45,.05,r*.2,matChip,0,h/2+.03,0,g);
+  box(r*.2,.05,r*1.45,matChip,0,h/2+.03,0,g);
+  parent.add(g);return g;
+}
+// 导线: 沿路径生成圆管
+function wire(pts,mat,parent,r=.2){
+  const cv=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(p[0],p[1],p[2])));
+  const m=new THREE.Mesh(new THREE.TubeGeometry(cv,24,r,6,false),mat);parent.add(m);return m;
+}
 // 记录每个零件的原位与爆炸方向; k 是该零件的展开倍率
 function mark(o,part,dir,k=1){
   o.userData={part,home:o.position.clone(),dir:new THREE.Vector3(...dir).normalize(),k};
@@ -289,7 +353,7 @@ function makeLabel(text,color,x,y,z,dir,k=1.3){
   g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,38);
   const tex=new THREE.CanvasTexture(c);
   const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
-  sp.scale.set(15,4.2,1);sp.position.set(x,y,z);sp.visible=false;
+  sp.scale.set(11,3.2,1);sp.position.set(x,y,z);sp.visible=false;
   body.add(sp);return mark(sp,'label',dir,k);
 }
 function applyExplode(){
@@ -307,6 +371,7 @@ function applyExplode(){
   if($('explodeRange').value!==String(Math.round(e*100)))$('explodeRange').value=Math.round(e*100);
 }
 
+function groupAt(x,y,z,parent){const g=new THREE.Group();g.position.set(x,y,z);parent.add(g);return g;}
 function buildDrone(){
   clearGroup(body);propMeshes=[];explodeParts=[];
   const p=state.params, S=1/10;              // mm -> 场景单位(1单位=10mm)
@@ -314,62 +379,123 @@ function buildDrone(){
   const propR=p.prop_d*25.4/2*S;             // 桨半径(场景单位)
   const frame=state.parts.frame||'plate', motor=state.parts.motor||'std';
   const batt=state.parts.battery||'s4', load=state.parts.payload||'none';
-  // 机架: 平板 / X 型 / 六边形, 外形随选型变化
+
+  // ① 流线型机身外壳: 圆角主壳 + 舱盖 + 机头整流罩 + 航灯
+  const BL=arm*1.62, BW=arm*.96;
+  const shellG=groupAt(0,.2,0,body);
+  rbox(BL,2.4,BW,1.1,matShell,0,0,0,shellG);
+  rbox(BL*.8,1.0,BW*.76,.45,matFrame2,0,1.55,0,shellG);
+  sphere(BW*.3,1.25,BW*.4,matShell,BL*.47,.1,0,shellG);
+  sphere(.5,.5,.5,matLED,BL*.66,.35,0,shellG);            // 机头航灯
+  cyl(.1,3.2,matChip,-BL*.5,2.3,0,shellG);                // 尾天线
+  mark(shellG,'shell',[0,1,0],.8);
+
+  // ② 机架底板: 平板 / X 型 / 六边形
+  const frameG=groupAt(0,-.6,0,body);
   if(frame==='hex'){
-    mark(cyl(arm*.95,1.8,matFrame,0,0,0,body,6),'frame',[0,-1,0],.6);
-    mark(box(arm*.7,2,arm*.7,matHub,0,.8,0,body),'frame',[0,1,0],.3);
+    cyl(arm*.95,1.6,matFrame,0,0,0,frameG,6);
+    rbox(arm*.8,1.2,arm*.8,.3,matFrame2,0,.8,0,frameG);
   }else if(frame==='xframe'){
     for(const rot of [Math.PI/4,-Math.PI/4]){
-      const beam=box(arm*2.1,1.5,2.2,matFrame,0,0,0,body);beam.rotation.y=rot;
-      mark(beam,'frame',[0,-1,0],.5);
+      const beam=rbox(arm*2.1,1.4,2.4,.5,matFrame,0,0,0,frameG);beam.rotation.y=rot;
     }
-    mark(box(arm*.8,2,arm*.8,matHub,0,.6,0,body),'frame',[0,1,0],.3);
+    rbox(arm*.9,1.2,arm*.9,.35,matFrame2,0,.8,0,frameG);
   }else{
-    mark(box(arm*1.5,1.6,arm*1.1,matFrame,0,0,0,body),'frame',[0,-1,0],.6);
+    rbox(arm*1.5,1.6,arm*1.1,.5,matFrame,0,0,0,frameG);
   }
-  mark(box(arm*.3,1.3,arm*.3,matHub,0,1.7,0,body),'frame',[0,1,0],.4); // 飞控
-  // 电池: 容量越大机身电池盒越大, 大电池叠两层
-  const bx=arm*(batt==='s6p'?1.0:.78);
-  const stacks=batt==='s6p'?2:1;
+  mark(frameG,'frame',[0,-1,0],.6);
+
+  // ③ 电池: 容量越大电池盒越大, 大电池叠两层
+  const bx=arm*(batt==='s6p'?1.0:.78), stacks=batt==='s6p'?2:1;
+  const batG=groupAt(0,-2.8,0,body);
   for(let s=0;s<stacks;s++){
-    mark(box(bx,2.2,arm*.62,matBattery,0,-2.5-s*2.6,0,body),'battery',[0,-1,0],1+s*.25);
+    rbox(bx,2.2,arm*.62,.4,matBattery,0,-s*2.6,0,batG);
+    box(bx*.5,.28,arm*.64,matLED,0,-s*2.6,0,batG);        // 电量指示条
   }
-  // 支臂 + 电机 + 桨
+  mark(batG,'battery',[0,-1,0],1.1);
+
+  // ④ 电子设备: 飞控板 + IMU + GPS
+  const elecG=groupAt(0,1.0,0,body);
+  rbox(arm*.46,.35,arm*.42,.12,matPCB,0,0,0,elecG);
+  box(arm*.15,.25,arm*.15,matChip,0,.3,0,elecG);          // 主控芯片
+  box(arm*.09,.2,arm*.09,matChip,arm*.15,.28,arm*.1,elecG); // IMU 陀螺仪
+  rbox(arm*.2,.3,arm*.2,.1,matChip,-arm*.16,.33,0,elecG);  // GPS 模块
+  mark(elecG,'electronics',[0,1,0],1.7);
+
+  // ⑤ 每个动力位: 流线机臂 + 电机(散热环/定子) + 轴承 + 十字螺丝 + 电调 + 翼型桨
   const positions=[];
   if(p.n_motors===4){positions.push([R,R],[-R,R],[-R,-R],[R,-R]);}
   else{for(let i=0;i<6;i++){const a=Math.PI*2*i/6;positions.push([Math.cos(a)*R*1.05,Math.sin(a)*R*1.05]);}}
   positions.forEach(([x,z])=>{
-    const dir=[x,0,z];
-    const armMesh=box(Math.hypot(x,z),1.3,1.3,matFrame,x/2,0,z/2,body);
-    armMesh.rotation.y=-Math.atan2(z,x);mark(armMesh,'frame',dir,.55);
+    const len=Math.hypot(x,z);
+    const armG=groupAt(x/2,-.1,z/2,body);
+    const ag=new THREE.CylinderGeometry(.75,1.5,len,12);ag.rotateZ(Math.PI/2);
+    const am=new THREE.Mesh(ag,matFrame2);am.castShadow=true;armG.add(am);
+    armG.rotation.y=-Math.atan2(z,x);mark(armG,'frame',[x,0,z],.55);
+
     const mr=propR*(motor==='power'?.19:motor==='heavy'?.20:.16);
     const mh=motor==='power'?4.2:motor==='heavy'?4.6:motor==='cruise'?2.8:3.2;
-    mark(cyl(mr,mh,matMotor,x,1.6,z,body),'motor',[dir[0],.35,dir[2]],.85);
-    mark(cyl(mr*.62,4.2,matHub,x,3.6,z,body),'motor',[dir[0],.6,dir[2]],.95);
+    const motG=groupAt(x,1.6,z,body);
+    cyl(mr,mh,matMotor,0,0,0,motG);
+    for(let k=0;k<3;k++)torus(mr*1.02,.11,matMotorDark,0,-mh/2+.5+k*(mh-1)/2,0,motG); // 散热环
+    cyl(mr*.55,mh*.75,matMotorDark,0,.1,0,motG);                                          // 定子
+    mark(motG,'motor',[x,.35,z],.85);
+
+    const bearG=groupAt(x,3.3,z,body);
+    const br=torus(mr*.52,.45,matBearing,0,0,0,bearG);br.rotation.x=Math.PI/2;
+    mark(bearG,'bearing',[x,1,z],1.5);
+
+    const screwG=groupAt(x,3.5,z,body);
+    for(let k=0;k<4;k++){const a=k*Math.PI/2+Math.PI/4;screwAt(.5,.6,matScrew,Math.cos(a)*mr*.8,0,Math.sin(a)*mr*.8,screwG);}
+    mark(screwG,'screw',[x,1.2,z],1.7);
+
+    const escG=groupAt(x*.72,.2,z*.72,body);
+    rbox(1.4,.5,1,.14,matChip,0,0,0,escG);
+    wire([[0,0,0],[x*.12,1.2,z*.12],[x*.06,1.8,z*.06]],matWire,escG,.14);
+    mark(escG,'esc',[x*.6,-.3,z*.6],1.4);
+
     const blades=new THREE.Group();blades.position.set(x,5.6,z);
-    for(let b=0;b<p.blades;b++){
-      const blade=box(propR*1.5,.35,propR*.22,matProp,propR*.5,0,0,blades);
-      blade.rotation.y=b*Math.PI*2/p.blades;
-      blade.geometry.translate(propR*.5,0,0);
-    }
-    body.add(blades);propMeshes.push(blades);mark(blades,'prop',[dir[0],1,dir[2]],1.1);
+    for(let b=0;b<p.blades;b++)propBlade(propR,matProp,blades,b*Math.PI*2/p.blades);
+    sphere(.3,.12,.3,matPropTip,propR*.9,.12,0,blades);    // 桨尖标识
+    body.add(blades);propMeshes.push(blades);mark(blades,'prop',[x,1,z],1.1);
   });
-  // 载荷: 云台相机 / 货运舱
+
+  // ⑥ 起落架: 两条弯腿 + 橡胶脚垫
+  const lgG=groupAt(0,-4.2,0,body);
+  for(const s of [-1,1]){
+    const l=cyl(.24,4.2,matFrame2,s*arm*.35,-.4,0,lgG);l.rotation.z=s*.18;
+    cyl(.65,.5,matChip,s*arm*.42,-2.4,0,lgG);
+  }
+  mark(lgG,'landing',[0,-1,0],1.3);
+
+  // ⑦ 任务载荷: 云台相机(球+镜头+减震球) / 货运舱
   if(load==='cam'){
-    mark(box(arm*.45,arm*.28,arm*.36,matPayload,0,-5.4,0,body),'payload',[0,-1,0],1.4);
-    const lens=cyl(arm*.12,arm*.2,matHub,0,-5.4,arm*.25,body);lens.rotation.x=Math.PI/2;
-    mark(lens,'payload',[0,-1,.2],1.5);
+    const camG=groupAt(0,-5.4,0,body);
+    sphere(arm*.22,arm*.2,arm*.22,matShell,0,0,0,camG);
+    const lens=cyl(arm*.1,arm*.16,matGlass,0,0,arm*.2,camG);lens.rotation.x=Math.PI/2;
+    torus(arm*.12,.1,matMotor,0,0,arm*.27,camG);
+    for(const dx of [-1,1])for(const dz of [-1,1])sphere(.32,.32,.32,matPropTip,dx*arm*.2,.5,dz*arm*.2,camG);
+    mark(camG,'payload',[0,-1,0],1.4);
   }else if(load==='cargo'){
     const s=Math.min(arm*.6,4+p.payload/300);
-    mark(box(s,s*.7,s,matPayload,0,-5.6,0,body),'payload',[0,-1,0],1.6);
-    for(const sx of [-1,1])mark(box(s*1.05,.5,.6,matHub,sx*s*.3,-5.6,0,body),'payload',[0,-1,0],1.7);
+    const cg=groupAt(0,-5.6,0,body);
+    rbox(s,s*.7,s,.3,matPayload,0,0,0,cg);
+    for(const sx of [-1,1])box(s*1.05,.5,.6,matHub,sx*s*.3,0,0,cg);
+    mark(cg,'payload',[0,-1,0],1.6);
   }
-  // 爆炸标签: 只在展开时显示
-  makeLabel('机架',PART_COLORS.frame,-arm*1.2,3,0,[0,-1,0],.5);
-  makeLabel('电池',PART_COLORS.battery,0,-7,0,[0,-1,0],1.5);
-  makeLabel('电机',PART_COLORS.motor,-R-4,4,R+4,[-1,.3,1],1.2);
-  makeLabel('螺旋桨',PART_COLORS.prop,R+4,9,R+4,[1,1,1],1.4);
-  if(load!=='none')makeLabel('载荷',PART_COLORS.payload,0,-10,0,[0,-1,0],1.8);
+
+  // 爆炸标签: 只在展开时显示, 沿不同高度与方位错开避免重叠
+  makeLabel('机身壳',PART_COLORS.shell,-arm*1.6,5,0,[0,1,0],.8);
+  makeLabel('机架',PART_COLORS.frame,arm*1.5,-2,-arm*.5,[0,-1,-.4],.6);
+  makeLabel('电池',PART_COLORS.battery,0,-8,arm*.6,[0,-1,1],1.5);
+  makeLabel('飞控/IMU',PART_COLORS.electronics,0,7,-arm*.4,[0,1,-.3],1.5);
+  makeLabel('电机',PART_COLORS.motor,-R-5,4,R+5,[-1,.2,1],1.3);
+  makeLabel('轴承',PART_COLORS.bearing,R+5,3,-R-5,[1,.2,-1],1.5);
+  makeLabel('螺丝',PART_COLORS.screw,R+7,-3,R+4,[1,-.4,1],1.7);
+  makeLabel('电调',PART_COLORS.esc,-R*.7,0,R*.9,[-1,-.2,1],1.2);
+  makeLabel('螺旋桨',PART_COLORS.prop,R+5,12,R+5,[1,1,1],1.6);
+  makeLabel('起落架',PART_COLORS.landing,0,-10,-arm*.9,[0,-1,-1],1.5);
+  if(load!=='none')makeLabel('载荷',PART_COLORS.payload,0,-12,arm*.7,[0,-1,1],1.8);
   fitView();applyExplode();
 }
 
@@ -414,7 +540,7 @@ function applyVariant(g,k){
 function buildPartUI(){
   $('partGroups').innerHTML='';
   const legend=Object.entries(PART_COLORS).map(([k,c])=>`<span><i class="dot" style="background:${c}"></i>${PART_NAMES[k]}</span>`).join('　');
-  $('explodeLegend').innerHTML=legend+'<br>展开后可拖动滑块观察各零件如何装回整机；标签随零件一起移动。';
+  $('explodeLegend').innerHTML=legend+'<br>展开后可见内部小零件：<b style="color:var(--fg)">飞控/IMU、电调与导线、轴承、十字槽螺丝</b>等；拖滑块观察它们如何装回整机。';
   for(const [g,cfg] of Object.entries(PART_GROUPS)){
     const d=document.createElement('div');d.className='partgrp';
     d.innerHTML=`<div class="gname"><span>${cfg.n}</span><b id="pg_${g}"></b></div><div class="seg" id="pgs_${g}"></div>`;
@@ -506,14 +632,15 @@ function recompute(){
 /* ============ 飞行控制 ============ */
 function setKey(code,down){keys[code]=down;}
 // 键盘与按钮取并集: 允许「前进 + 上升」等多方向同时操控
-function held(code){return !!keys[code]||!!(btnHeld[code]&&btnHeld[code].size);}
+function held(code){return !!keys[code]||!!(btnHeld[code]&&btnHeld[code].size)||axisKeys.has(code);}
 const keyMap={KeyW:1,ArrowUp:1,KeyS:1,ArrowDown:1,KeyA:1,ArrowLeft:1,KeyD:1,ArrowRight:1,KeyQ:1,KeyE:1,Space:1,ShiftLeft:1,ShiftRight:1};
-addEventListener('keydown',e=>{if(keyMap[e.code]){e.preventDefault();setKey(e.code,true);}});
+addEventListener('keydown',e=>{if(keyMap[e.code]){e.preventDefault();takeOver();setKey(e.code,true);}});
 addEventListener('keyup',e=>{if(keyMap[e.code]){e.preventDefault();setKey(e.code,false);}});
 function bindBtn(id,code){
   const b=$(id);btnHeld[code]=new Set();btnPointers[id]=new Set();
   const on=e=>{
     e.preventDefault();
+    takeOver();
     btnPointers[id].add(e.pointerId);btnHeld[code].add(id);b.classList.add('on');
     try{b.setPointerCapture(e.pointerId);}catch(_){}
   };
@@ -537,18 +664,34 @@ addEventListener('blur',()=>{
 function stepFlight(dt){
   const m=state.m;if(!m||!state.running)return;
   const S=1/10;
-  if(!m.ok||fly.dead){
+  if(state.route.active&&state.route.playing){
+    stepRoute(dt);
+  }else if(!m.ok||fly.dead){
     // 无法起飞 / 电量耗尽: 缓降贴地
     fly.y=Math.max(.6,fly.y-dt*12);fly.vx=fly.vy=fly.vz=0;
     fly.thr=0;fly.tp=fly.tr=0;
   }else{
+    // 轴组合自动测试: 依次演示四组「多个方向同时输入」
+    if(axisTest){
+      axisTest.t+=dt;
+      const sets=[
+        {k:['KeyW','KeyD','Space'],n:'前 + 右 + 升（斜向爬升）'},
+        {k:['KeyS','KeyA','ShiftLeft'],n:'后 + 左 + 降（斜向下降）'},
+        {k:['KeyW','KeyE'],n:'前进 + 右偏航（转弯前进）'},
+        {k:['KeyS','KeyQ','Space'],n:'后退 + 左偏航 + 上升'},
+      ];
+      const cur=sets[Math.floor(axisTest.t/3)%sets.length];
+      axisKeys.clear();cur.k.forEach(k=>axisKeys.add(k));
+      $('axisText').textContent=cur.n;
+      if(axisTest.t>12){axisTest=null;axisKeys.clear();$('btnAxis').classList.remove('on');}
+    }
     const resp=Math.min(1,dt*(.8+m.agility/45));   // 机动性 -> 姿态响应
     const tgtP=(held('KeyW')||held('ArrowUp')?1:0)-(held('KeyS')||held('ArrowDown')?1:0);
     const tgtR=(held('KeyD')||held('ArrowRight')?1:0)-(held('KeyA')||held('ArrowLeft')?1:0);
-    const tgtY=(held('KeyE')?1:0)-(held('KeyQ')?1:0);
+    const tgtY=(held('KeyQ')?1:0)-(held('KeyE')?1:0);
     fly.pitch+=(tgtP*.32-fly.pitch)*resp;
     fly.roll+=(tgtR*.32-fly.roll)*resp;
-    fly.yaw+=(tgtY*1.5-fly.yaw)*resp;
+    fly.yaw+=tgtY*1.05*dt;                         // 按住持续偏航, 松手保持当前航向
     // 油门: 悬停基准 + 升降输入; 下降时允许低于悬停值(之前被夹住所以永远降不下来)
     const lift=(held('Space')?1:0)-(held('ShiftLeft')||held('ShiftRight')?1:0);
     fly.thr=Math.max(0,Math.min(1,m.hover+lift*.55));
@@ -556,15 +699,16 @@ function stepFlight(dt){
     const massKg=m.mass.total/1000;
     const aUp=(m.tMax*fly.thr-m.weight)/massKg;
     fly.vy+=aUp*dt;fly.vy*=Math.pow(.35,dt);      // 阻尼
-    // 水平加速度由倾斜产生(受机动性缩放)
+    // 水平加速度: pitch 沿机头(-z)推进, roll 产生侧向(+x)推进, 合成支持任意斜向
     const agilityScale=.5+m.agility/200;
-    const ax=-Math.sin(fly.yaw)*(Math.sin(fly.pitch))*G*agilityScale;
-    const az= Math.cos(fly.yaw)*(Math.sin(fly.pitch))*G*agilityScale;
-    const axr= Math.cos(fly.yaw)*(Math.sin(fly.roll))*G*agilityScale;
-    const azr= Math.sin(fly.yaw)*(Math.sin(fly.roll))*G*agilityScale;
-    fly.vx+=(ax+axr)*dt;fly.vz+=(az+azr)*dt;
-    fly.vx*=Math.pow(.6,dt);fly.vz*=Math.pow(.6,dt);
-    fly.x+=fly.vx*dt*S;fly.y+=fly.vy*dt*S;fly.z+=fly.vz*dt*S;
+    const ax= Math.sin(fly.yaw)*Math.sin(fly.pitch)*G*agilityScale
+             +Math.cos(fly.yaw)*Math.sin(fly.roll)*G*agilityScale;
+    const az=-Math.cos(fly.yaw)*Math.sin(fly.pitch)*G*agilityScale
+             +Math.sin(fly.yaw)*Math.sin(fly.roll)*G*agilityScale;
+    fly.vx+=ax*dt;fly.vz+=az*dt;
+    fly.vx*=Math.pow(.85,dt);fly.vz*=Math.pow(.85,dt);
+    // 水平推进放大到可观察尺度(场景单位 1=10mm), 保持垂直物理不变
+    fly.x+=fly.vx*dt*S*12;fly.y+=fly.vy*dt*S;fly.z+=fly.vz*dt*S*12;
     fly.x=Math.max(-140,Math.min(140,fly.x));fly.z=Math.max(-140,Math.min(140,fly.z));
     fly.y=Math.max(.6,Math.min(160,fly.y));
     // 电量: 悬停电流与容量决定放电, 归零则动力失效
@@ -587,6 +731,18 @@ function stepFlight(dt){
   $('hPit').textContent=(fly.pitch*57.3).toFixed(0);
   $('hRol').textContent=(fly.roll*57.3).toFixed(0);
   $('hYaw').textContent=((fly.yaw*57.3)%360).toFixed(0);
+  // 实时组合方向反馈: 让用户看到「前后+左右+升降+偏航」正在同时生效
+  const act=[];
+  if(held('KeyW')||held('ArrowUp'))act.push('前');
+  if(held('KeyS')||held('ArrowDown'))act.push('后');
+  if(held('KeyA')||held('ArrowLeft'))act.push('左');
+  if(held('KeyD')||held('ArrowRight'))act.push('右');
+  if(held('Space'))act.push('升');
+  if(held('ShiftLeft')||held('ShiftRight'))act.push('降');
+  if(held('KeyQ'))act.push('左偏航');
+  if(held('KeyE'))act.push('右偏航');
+  $('axisRow').style.display=(act.length&&!state.route.active)?'block':'none';
+  if(!axisTest&&act.length)$('axisText').textContent=act.join(' + ');
   // 电量低提示
   if(fly.dead&&!fly._notified){
     fly._notified=true;
@@ -601,6 +757,90 @@ function resetFlight(){
     const h=$('flyHint');h.className='alert ok';h.textContent='已复位充电，重新悬停待命。';
   }
 }
+
+/* ============ 空间航线演示 ============ */
+// 航点: 场景单位(1单位=10mm), 起飞→前飞→爬升→转弯→盘旋→下降→返航→悬停
+const ROUTE_PTS=[
+  [0,28,0,'起飞悬停'],[0,40,-18,'前飞爬升'],[0,55,-45,'持续爬升'],
+  [38,58,-60,'右转弯'],[78,50,-25,'盘旋'],[62,38,22,'下降转弯'],
+  [25,30,42,'返航'],[0,28,0,'降落悬停'],
+];
+function buildRoute(){
+  const R=state.route;
+  R.curve=new THREE.CatmullRomCurve3(ROUTE_PTS.map(p=>new THREE.Vector3(p[0],p[1],p[2])),false,'catmullrom',.4);
+  R.line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(R.curve.getPoints(300)),
+    new THREE.LineBasicMaterial({color:0x4fd1c5,transparent:true,opacity:.9}));
+  R.line.visible=false;scene.add(R.line);
+  R.dots=ROUTE_PTS.map((p,i)=>{
+    const c=i===0?0x68d391:i===ROUTE_PTS.length-1?0xf87171:0x4fd1c5;
+    const d=new THREE.Mesh(new THREE.SphereGeometry(i===0||i===ROUTE_PTS.length-1?1.5:1,12,8),new THREE.MeshBasicMaterial({color:c}));
+    d.position.set(p[0],p[1],p[2]);d.visible=false;scene.add(d);return d;
+  });
+  $('routeDesc').innerHTML='<ol class="route">'+ROUTE_PTS.map((p,i)=>
+    `<li>${i+1}. <b>${p[3]}</b> · 位置 (${p[0]/10}, ${p[1]/10}, ${p[2]/10}) m</li>`).join('')+'</ol>';
+}
+function stepRoute(dt){
+  const R=state.route;if(!R.curve)buildRoute();
+  R.t=Math.min(1,R.t+dt/R.dur);
+  const pos=R.curve.getPointAt(R.t),tan=R.curve.getTangentAt(R.t);
+  fly.x=pos.x;fly.y=pos.y;fly.z=pos.z;
+  fly.vx=tan.x*10;fly.vy=tan.y*10;fly.vz=tan.z*10;
+  const horiz=Math.hypot(tan.x,tan.z)||1e-6;
+  fly.yaw=Math.atan2(-tan.x,-tan.z);                                   // 机头朝 -z, 对准航迹切线
+  fly.pitch=Math.max(-.3,Math.min(.3,Math.atan2(tan.y,horiz)*.45));    // 爬升抬头/下降低头
+  fly.roll=Math.max(-.26,Math.min(.26,-tan.x*.16));                    // 转弯侧倾
+  fly.thr=state.m?Math.max(0,Math.min(1,state.m.hover+tan.y*.3)):.3;
+  fly.bat=Math.max(0,fly.bat-dt/R.dur*12);
+  const pct=Math.round(R.t*100);
+  $('routePct').textContent=pct;$('routeRange').value=pct;$('routeVal').textContent=pct+'%';
+  $('routeLeg').textContent=ROUTE_PTS[Math.min(ROUTE_PTS.length-2,Math.floor(R.t*(ROUTE_PTS.length-1)))][3];
+  if(R.t>=1){
+    R.playing=false;
+    $('btnRoute').textContent='↻ 重播航线';$('btnRouteStage').textContent='↻ 重播航线';
+    $('btnRoute').classList.remove('on');$('btnRouteStage').classList.remove('on');
+    $('routeBadge').textContent='已完成';
+    const h=$('flyHint');h.className='alert ok';h.textContent='航线演示完成：飞机已返航悬停。点「重播航线」或「复位充电」可再来一次。';
+  }
+}
+function syncPauseUI(){
+  $('btnPause').textContent=state.running?'暂停':'继续';
+  $('btnPause').classList.toggle('on',!state.running);
+  $('pauseRow').style.display=state.running?'none':'block';
+}
+function startRoute(){
+  const R=state.route;if(!R.curve)buildRoute();
+  if(R.t>=1)R.t=0;
+  R.active=true;R.playing=true;
+  R.line.visible=true;R.dots.forEach(d=>d.visible=true);
+  // 拉远取景, 让整条三维航线都在画面内
+  controls.target.set(35,42,-10);
+  camera.position.set(35+120,42+100,-10+165);
+  camera.lookAt(controls.target);controls.update();
+  fly.bat=100;fly.dead=false;fly._notified=false;
+  state.running=true;syncPauseUI();
+  $('routeHud').style.display='block';$('axisRow').style.display='none';
+  $('btnRoute').textContent='⏸ 暂停航线';$('btnRouteStage').textContent='⏸ 暂停航线';
+  $('btnRoute').classList.add('on');$('btnRouteStage').classList.add('on');
+  $('routeBadge').textContent='播放中';$('routeBadge').className='badge';
+  const h=$('flyHint');h.className='alert ok';h.textContent='航线演示中：飞机沿三维航迹飞行，可暂停，也可按任意操控键接管。';
+}
+function pauseRoute(){
+  const R=state.route;R.playing=false;
+  $('btnRoute').textContent='▶ 继续航线';$('btnRouteStage').textContent='▶ 继续航线';
+  $('routeBadge').textContent='已暂停';
+}
+function stopRoute(){
+  const R=state.route;R.active=false;R.playing=false;R.t=0;
+  if(R.line)R.line.visible=false;R.dots.forEach(d=>d.visible=false);
+  $('routeHud').style.display='none';
+  $('btnRoute').textContent='▶ 播放航线';$('btnRouteStage').textContent='▶ 航线演示';
+  $('btnRoute').classList.remove('on');$('btnRouteStage').classList.remove('on');
+  $('routeBadge').textContent='待播放';$('routeBadge').className='badge';
+  $('routePct').textContent='0';$('routeVal').textContent='0%';$('routeRange').value=0;
+  fitView();
+}
+function toggleRoute(){state.route.active&&state.route.playing?pauseRoute():startRoute();}
+function takeOver(){if(state.route.active)stopRoute();}
 
 /* ============ 主循环 ============ */
 function resize(){
@@ -625,20 +865,33 @@ $('exportJson').onclick=()=>{
   a.download=`uav-${state.preset}-${Date.now()}.json`;a.click();URL.revokeObjectURL(a.href);
 };
 $('resetView').onclick=()=>fitView();
-$('btnReset').onclick=()=>{resetFlight();};
-$('btnPause').onclick=()=>{
-  state.running=!state.running;
-  $('btnPause').textContent=state.running?'暂停':'继续';
-  $('btnPause').classList.toggle('on',!state.running);
-  $('pauseRow').style.display=state.running?'none':'block';
-};
+$('btnReset').onclick=()=>{stopRoute();axisTest=null;axisKeys.clear();$('btnAxis').classList.remove('on');resetFlight();};
+$('btnPause').onclick=()=>{state.running=!state.running;syncPauseUI();};
 $('btnExplode').onclick=()=>{
   state.explode=state.explode>.02?0:.85;
   applyExplode();
 };
 $('explodeRange').oninput=e=>{state.explode=parseFloat(e.target.value)/100;applyExplode();};
+$('btnRoute').onclick=toggleRoute;$('btnRouteStage').onclick=toggleRoute;
+$('btnRouteClear').onclick=()=>{stopRoute();resetFlight();};
+$('routeRange').oninput=e=>{
+  const R=state.route;if(!R.curve)buildRoute();
+  R.t=parseFloat(e.target.value)/100;R.playing=false;
+  R.active=true;R.line.visible=true;R.dots.forEach(d=>d.visible=true);
+  $('routeHud').style.display='block';$('axisRow').style.display='none';
+  stepRoute(0);
+  $('btnRoute').textContent='▶ 继续航线';$('btnRouteStage').textContent='▶ 继续航线';
+  $('btnRoute').classList.add('on');$('btnRouteStage').classList.add('on');
+  $('routeBadge').textContent='已定位';
+};
+$('btnAxis').onclick=()=>{
+  if(axisTest){axisTest=null;axisKeys.clear();$('btnAxis').classList.remove('on');$('axisRow').style.display='none';return;}
+  stopRoute();state.running=true;syncPauseUI();
+  axisTest={t:0};$('btnAxis').classList.add('on');
+  const h=$('flyHint');h.className='alert ok';h.textContent='轴组合测试：依次演示四组多方向同时输入，观察 HUD 的组合提示与飞行姿态。';
+};
 
-buildPresets();buildSliders();buildPartUI();recompute();resetFlight();
+buildPresets();buildSliders();buildPartUI();recompute();resetFlight();buildRoute();
 resize();$('loading').remove();requestAnimationFrame(loop);
 </script>
 </body>
