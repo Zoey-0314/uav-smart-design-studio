@@ -500,6 +500,7 @@ function buildDrone(){
     cyl(mr,mh,matMotor,0,0,0,motG);
     for(let k=0;k<3;k++)torus(mr*1.02,.11,matMotorDark,0,-mh/2+.5+k*(mh-1)/2,0,motG); // 散热环
     cyl(mr*.55,mh*.75,matMotorDark,0,.1,0,motG);                                          // 定子
+    cyl(.34,4.0,matMotorDark,0,2.0,0,motG,12);                                             // 电机输出轴: 顶到桨毂 (世界 y=5.6)
     mark(motG,'motor',[x,.35,z],.85);
 
     const bearG=groupAt(x,3.3,z,body);
@@ -518,6 +519,10 @@ function buildDrone(){
     const blades=new THREE.Group();blades.position.set(x,5.6,z);
     for(let b=0;b<p.blades;b++)propBlade(propR,matProp,blades,b*Math.PI*2/p.blades);
     sphere(.3,.12,.3,matPropTip,propR*.9,.12,0,blades);    // 桨尖标识
+    // 桨毂: 夹住所有桨叶根部, 中心与电机输出轴顶端相接
+    cyl(propR*.13,.9,matHub,0,.2,0,blades,16);
+    cyl(propR*.13,.12,matMotorDark,0,.66,0,blades,16);      // 毂上压盖
+    cyl(.34,.5,matScrew,0,.92,0,blades,12);                 // 锁紧螺帽
     body.add(blades);propMeshes.push(blades);mark(blades,'prop',[x,1,z],1.1);
   });
 
