@@ -14,7 +14,7 @@
 header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 header h1{font-size:16px;font-weight:600;margin:0;letter-spacing:.3px}
 header .sub{color:var(--muted);font-size:12px}
-header .tag{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:3px 8px}
+header .tag{font-family:var(--mono);font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:3px 8px}
 .layout{display:grid;grid-template-columns:330px 1fr;gap:12px;padding:12px;height:calc(100vh - 55px)}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow-y:auto;padding:14px}
 .panel h2{font-size:13px;margin:0 0 10px;font-weight:600;color:var(--accent);letter-spacing:.4px}
@@ -75,12 +75,24 @@ input[type=range]{width:100%;accent-color:var(--accent);height:16px}
 .ctrl .wide.demo.on{border-color:var(--accent);color:var(--accent);background:rgba(79,209,197,.16)}
 .route li{font-size:11px;color:var(--muted);line-height:1.8;font-family:var(--mono)}
 .route b{color:var(--accent);font-weight:500}
+.theme-btn{margin-left:auto;font-size:11px;padding:5px 10px;white-space:nowrap}
+/* 浅色主题（白底）: 覆盖默认深色变量 */
+body.light{--bg:#eef2f7;--card:#ffffff;--card2:#f5f8fc;--line:#cfdae8;--fg:#16273d;--muted:#5b6e85;--accent:#0f9c8f;--warn:#c2691a;--danger:#d64545;--ok:#1a9c62}
+body.light button.on{background:rgba(15,156,143,.12)}
+body.light .ctrl .wide.acc.on,body.light .ctrl .wide.demo.on{background:rgba(15,156,143,.14)}
+body.light .hud .row,body.light .hint,body.light .ctrl,body.light .kbd{background:rgba(255,255,255,.9);border-color:#cfdae8;color:#16273d}
+body.light button{border-color:#b9c8da;color:#1d324d}
+body.light .ctrl button{background:#f0f4f9}
+body.light .hud .row b{color:#0f9c8f}
+body.light .ctrl .caption,body.light .hint{color:#5b6e85}
+body.light .alert.warn{background:rgba(194,105,26,.1)}body.light .alert.bad{background:rgba(214,69,69,.1)}body.light .alert.ok{background:rgba(26,156,98,.1)}
 </style>
 </head>
 <body>
 <header>
   <h1>无人机参数化设计器</h1>
   <span class="sub">改零件参数 → 重建机体 → 物理驱动的飞行表现</span>
+  <button id="btnTheme" class="theme-btn" title="切换深色/浅色背景">🌙 深色</button>
   <span class="tag">UAV PARAMETER STUDIO</span>
 </header>
 <div class="layout">
@@ -213,7 +225,31 @@ const PART_GROUPS={
     cargo:{n:'货运舱',params:{payload:1200}},
   }},
 };
-const PART_COLORS={shell:'#dbe6f2',frame:'#3b82c4',battery:'#9b6bd6',electronics:'#3ddc84',motor:'#c3ccd8',bearing:'#f2c14e',screw:'#f2f5fa',esc:'#ff5a4f',prop:'#2fd6a8',landing:'#8fa4bd',payload:'#f6ad55'};
+// 双主题配色: 浅色(白底)用深色部件保证对比, 深色沿用高区分配色
+const THEMES={
+  light:{
+    bg:0xf4f7fb, grid1:0xc4d2e2, grid2:0xe3eaf3, hemiSky:0xffffff, hemiGround:0xbccbdd,
+    hemiI:2.25, fillI:.75, sunI:2.15, shadow:.2, labelBg:'rgba(255,255,255,.95)',
+    mats:{frame:0x2f74bd,frame2:0x5a9bdc,shell:0x7287a3,motor:0xa9b7c9,motorDark:0x5a6b84,
+      prop:0x0fae86,propTip:0xd8a838,battery:0x8b4fd0,payload:0xe8892a,hub:0x4a5b73,
+      screw:0xb6c2d1,bearing:0xd0a02a,pcb:0x1fae5e,chip:0x3a4a5f,wire:0xe04040,glass:0x1a2838,led:0x0fae86},
+    part:{shell:'#7287a3',frame:'#2f74bd',battery:'#8b4fd0',electronics:'#1fae5e',motor:'#a9b7c9',
+      bearing:'#d0a02a',screw:'#6c7c90',esc:'#e04040',prop:'#0fae86',landing:'#5c6f87',payload:'#e8892a'},
+    mass:{frame:0x2f74bd,motors:0x93a2b6,battery:0x8b4fd0,props:0x0fae86,electronics:0x1fae5e,payload:0xe8892a}
+  },
+  dark:{
+    bg:0x1a2636, grid1:0x2a3a50, grid2:0x1a2534, hemiSky:0xdce9ff, hemiGround:0x33445e,
+    hemiI:1.75, fillI:.55, sunI:1.85, shadow:.28, labelBg:'rgba(13,20,32,.92)',
+    mats:{frame:0x3b82c4,frame2:0x5aa0e0,shell:0xdbe6f2,motor:0xc3ccd8,motorDark:0x46536a,
+      prop:0x2fd6a8,propTip:0xffe680,battery:0x9b6bd6,payload:0xf6ad55,hub:0x2b3446,
+      screw:0xf2f5fa,bearing:0xf2c14e,pcb:0x3ddc84,chip:0x1c2733,wire:0xff5a4f,glass:0x0a1420,led:0x2fd6a8},
+    part:{shell:'#dbe6f2',frame:'#3b82c4',battery:'#9b6bd6',electronics:'#3ddc84',motor:'#c3ccd8',
+      bearing:'#f2c14e',screw:'#f2f5fa',esc:'#ff5a4f',prop:'#2fd6a8',landing:'#8fa4bd',payload:'#f6ad55'},
+    mass:{frame:0x3b82c4,motors:0xc3ccd8,battery:0x9b6bd6,props:0x2fd6a8,electronics:0x3ddc84,payload:0xf6ad55}
+  }
+};
+let THEME='light';
+const PART_COLORS={...THEMES.light.part};
 const PART_NAMES={shell:'机身壳',frame:'机架',battery:'电池',electronics:'飞控/IMU',motor:'电机',bearing:'轴承',screw:'螺丝',esc:'电调',prop:'螺旋桨',landing:'起落架',payload:'任务载荷'};
 const $=id=>document.getElementById(id);
 
@@ -256,15 +292,15 @@ let axisTest=null;
 const canvas=$('c');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-const scene=new THREE.Scene();scene.background=new THREE.Color(0x1a2636);
+const scene=new THREE.Scene();scene.background=new THREE.Color(THEMES.light.bg);
 const camera=new THREE.PerspectiveCamera(45,1,.5,4000);
 const controls=new OrbitControls(camera,canvas);controls.enableDamping=true;controls.dampingFactor=.08;
-scene.add(new THREE.HemisphereLight(0xdce9ff,0x33445e,1.75));
-const fill=new THREE.DirectionalLight(0x9fc4ff,.55);fill.position.set(-160,120,-180);scene.add(fill);
-const sun=new THREE.DirectionalLight(0xffffff,1.85);sun.position.set(180,320,140);sun.castShadow=true;
+const hemi=new THREE.HemisphereLight(THEMES.light.hemiSky,THEMES.light.hemiGround,THEMES.light.hemiI);scene.add(hemi);
+const fill=new THREE.DirectionalLight(0x9fc4ff,THEMES.light.fillI);fill.position.set(-160,120,-180);scene.add(fill);
+const sun=new THREE.DirectionalLight(0xffffff,THEMES.light.sunI);sun.position.set(180,320,140);sun.castShadow=true;
 sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-400;sun.shadow.camera.right=400;sun.shadow.camera.top=400;sun.shadow.camera.bottom=-400;sun.shadow.camera.far=1200;scene.add(sun);
-const grid=new THREE.GridHelper(2000,80,0x2a3a50,0x1a2534);grid.position.y=0;scene.add(grid);
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(2000,2000),new THREE.ShadowMaterial({opacity:.28}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const grid=new THREE.GridHelper(2000,80,THEMES.light.grid1,THEMES.light.grid2);grid.position.y=0;scene.add(grid);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(2000,2000),new THREE.ShadowMaterial({opacity:THEMES.light.shadow}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
 
 // 部件配色: 每个部件用明显不同的色相/明度, 提升结构辨识度
 // 机身壳=浅银白  机架=航空蓝  电机=金属银  桨=青绿  电池=紫  飞控=亮绿  载荷=橙  电调/导线=红  轴承=金
@@ -285,6 +321,27 @@ const matChip=new THREE.MeshStandardMaterial({color:0x1c2733,metalness:.4,roughn
 const matWire=new THREE.MeshStandardMaterial({color:0xff5a4f,metalness:.05,roughness:.7});        // 导线-红
 const matGlass=new THREE.MeshStandardMaterial({color:0x0a1420,metalness:.75,roughness:.08});      // 镜头玻璃
 const matLED=new THREE.MeshBasicMaterial({color:0x2fd6a8});
+
+// 材质 -> 主题键映射, 供切换配色时统一更新
+const MAT_MAP={frame:matFrame,frame2:matFrame2,shell:matShell,motor:matMotor,motorDark:matMotorDark,
+  prop:matProp,propTip:matPropTip,battery:matBattery,payload:matPayload,hub:matHub,screw:matScrew,
+  bearing:matBearing,pcb:matPCB,chip:matChip,wire:matWire,glass:matGlass,led:matLED};
+// 切换深/浅主题: 更新 CSS 变量、场景背景/灯光/网格、材质色、图例与标签
+function applyTheme(t){
+  THEME=t;
+  const T=THEMES[t];
+  document.body.classList.toggle('light',t==='light');
+  scene.background.setHex(T.bg);
+  hemi.color.setHex(T.hemiSky);hemi.groundColor.setHex(T.hemiGround);hemi.intensity=T.hemiI;
+  fill.intensity=T.fillI;sun.intensity=T.sunI;
+  grid.material.color.setHex(T.grid1);grid.material2&&grid.material2.color.setHex(T.grid2);
+  ground.material.opacity=T.shadow;
+  for(const [k,mat] of Object.entries(MAT_MAP))if(T.mats[k]!==undefined)mat.color.setHex(T.mats[k]);
+  Object.assign(PART_COLORS,T.part);
+  const btn=$('btnTheme');if(btn)btn.textContent=t==='light'?'🌙 深色':'☀ 浅色';
+  // 重建机体(刷新标签底色) + 图例 + 质量条; recompute 内部会调 buildDrone / buildPartUI
+  if(typeof recompute==='function'&&state.m){recompute();updateExplodeLegend();}
+}
 
 // 无人机整体分组: 位置/姿态作用于它, 螺旋桨各自自转
 const drone=new THREE.Group();scene.add(drone);
@@ -351,7 +408,7 @@ function mark(o,part,dir,k=1){
 function makeLabel(text,color,x,y,z,dir,k=1.3){
   const c=document.createElement('canvas');c.width=256;c.height=72;
   const g=c.getContext('2d');
-  g.fillStyle='rgba(13,20,32,.92)';g.fillRect(0,0,256,72);
+  g.fillStyle=THEMES[THEME].labelBg;g.fillRect(0,0,256,72);
   g.strokeStyle=color;g.lineWidth=4;g.strokeRect(3,3,250,66);
   g.font='bold 34px "Microsoft Yahei",sans-serif';g.fillStyle=color;
   g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,38);
@@ -541,10 +598,13 @@ function applyVariant(g,k){
   }
   buildPresets();syncPartsUI();recompute();
 }
-function buildPartUI(){
-  $('partGroups').innerHTML='';
+function updateExplodeLegend(){
   const legend=Object.entries(PART_COLORS).map(([k,c])=>`<span><i class="dot" style="background:${c}"></i>${PART_NAMES[k]}</span>`).join('　');
   $('explodeLegend').innerHTML=legend+'<br>展开后可见内部小零件：<b style="color:var(--fg)">飞控/IMU、电调与导线、轴承、十字槽螺丝</b>等；拖滑块观察它们如何装回整机。';
+}
+function buildPartUI(){
+  $('partGroups').innerHTML='';
+  updateExplodeLegend();
   for(const [g,cfg] of Object.entries(PART_GROUPS)){
     const d=document.createElement('div');d.className='partgrp';
     d.innerHTML=`<div class="gname"><span>${cfg.n}</span><b id="pg_${g}"></b></div><div class="seg" id="pgs_${g}"></div>`;
@@ -627,7 +687,8 @@ function recompute(){
     hint.className='alert bad';hint.textContent=m.warnings.join('；')+'。请减小载荷、加大桨径或提高电压/KV。';
   }
   // 质量分解条
-  const mm=m.mass, parts=[['机架',mm.frame,0x3b82c4],['电机',mm.motors,0xc3ccd8],['电池',mm.battery,0x9b6bd6],['桨',mm.props,0x2fd6a8],['电子',mm.electronics,0x3ddc84],['载荷',mm.payload,0xf6ad55]];
+  const MC=THEMES[THEME].mass;
+  const mm=m.mass, parts=[['机架',mm.frame,MC.frame],['电机',mm.motors,MC.motors],['电池',mm.battery,MC.battery],['桨',mm.props,MC.props],['电子',mm.electronics,MC.electronics],['载荷',mm.payload,MC.payload]];
   $('massBar').innerHTML=parts.filter(p=>p[1]>0).map(p=>`<i style="width:${p[1]/mm.total*100}%;background:#${p[2].toString(16).padStart(6,'0')}" title="${p[0]} ${p[1].toFixed(0)}g"></i>`).join('');
   $('massList').innerHTML=parts.map(p=>`${p[0]} ${p[1].toFixed(0)}g`).join(' · ')+`　合计 ${mm.total.toFixed(0)}g`;
   buildDrone();
@@ -895,7 +956,10 @@ $('btnAxis').onclick=()=>{
   const h=$('flyHint');h.className='alert ok';h.textContent='轴组合测试：依次演示四组多方向同时输入，观察 HUD 的组合提示与飞行姿态。';
 };
 
+$('btnTheme').onclick=()=>applyTheme(THEME==='light'?'dark':'light');
+
 buildPresets();buildSliders();buildPartUI();recompute();resetFlight();buildRoute();
+applyTheme('light');   // 默认白色浅色主题
 resize();$('loading').remove();requestAnimationFrame(loop);
 </script>
 </body>
