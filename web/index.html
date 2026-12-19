@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>无人机参数化设计器 · UAV Parameter Studio</title>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<style>
+:root{--bg:#0b0f16;--card:#141b26;--card2:#1b2432;--line:#263243;--fg:#e6edf6;--muted:#8b9bb0;--accent:#4fd1c5;--warn:#f6ad55;--danger:#f87171;--ok:#68d391;--mono:ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI","Microsoft Yahei",sans-serif;font-size:13px}
+header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header h1{font-size:16px;font-weight:600;margin:0;letter-spacing:.3px}
+header .sub{color:var(--muted);font-size:12px}
+header .tag{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:3px 8px}
+.layout{display:grid;grid-template-columns:330px 1fr;gap:12px;padding:12px;height:calc(100vh - 55px)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow-y:auto;padding:14px}
+.panel h2{font-size:13px;margin:0 0 10px;font-weight:600;color:var(--accent);letter-spacing:.4px}
+.panel h2:not(:first-child){margin-top:20px;border-top:1px solid var(--line);padding-top:14px}
+.card{background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+button{background:var(--card2);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px;font-family:inherit;transition:.15s}
+button:hover{border-color:var(--accent);color:var(--accent)}
+button.on{background:rgba(79,209,197,.15);border-color:var(--accent);color:var(--accent)}
+button.danger{border-color:var(--danger);color:var(--danger)}
+.slider{margin:9px 0}
+.slider label{display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px}
+.slider label .k{color:var(--muted)}
+.slider label .v{font-family:var(--mono);color:var(--fg)}
+input[type=range]{width:100%;accent-color:var(--accent);height:16px}
+.legend{font-size:11px;color:var(--muted);line-height:1.6}
+.stage{position:relative;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#c{width:100%;height:100%;display:block}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-family:var(--mono);font-size:12px;background:var(--card);z-index:5}
+.hud{position:absolute;top:10px;left:10px;display:flex;flex-direction:column;gap:5px;pointer-events:none;font-family:var(--mono);font-size:11px}
+.hud .row{background:rgba(11,15,22,.82);border:1px solid var(--line);border-radius:5px;padding:4px 8px;color:var(--fg)}
+.hud .row b{color:var(--accent);font-weight:500}
+.hint{position:absolute;top:10px;right:10px;font-size:11px;color:var(--muted);background:rgba(11,15,22,.82);border:1px solid var(--line);border-radius:5px;padding:5px 9px;pointer-events:none}
+.ctrl{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;background:rgba(11,15,22,.9);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.ctrl .r{display:flex;gap:5px}
+.ctrl button{width:42px;height:32px;padding:0;font-family:var(--mono);font-size:12px}
+.ctrl .lift button{width:56px}
+.ctrl .caption{font-size:10px;color:var(--muted);font-family:var(--mono)}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.metric{background:var(--card2);border:1px solid var(--line);border-radius:7px;padding:8px 10px}
+.metric .lab{font-size:11px;color:var(--muted)}
+.metric .val{font-family:var(--mono);font-size:18px;margin-top:2px}
+.metric .val small{font-size:10px;color:var(--muted);margin-left:3px}
+.metric.good .val{color:var(--ok)}.metric.warn .val{color:var(--warn)}.metric.bad .val{color:var(--danger)}
+.bar{height:5px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.alert{padding:8px 10px;border-radius:6px;font-size:11px;line-height:1.6;margin-top:8px}
+.alert.warn{background:rgba(246,173,85,.12);border:1px solid var(--warn);color:var(--warn)}
+.alert.bad{background:rgba(248,113,113,.12);border:1px solid var(--danger);color:var(--danger)}
+.alert.ok{background:rgba(104,211,145,.1);border:1px solid var(--ok);color:var(--ok)}
+.massbar{display:flex;height:9px;border-radius:5px;overflow:hidden;margin:6px 0 4px;border:1px solid var(--line)}
+.massbar i{height:100%}
+.mlist{font-size:10px;color:var(--muted);font-family:var(--mono);line-height:1.7}
+.badge{font-size:10px;font-family:var(--mono);color:var(--ok);border:1px solid var(--ok);border-radius:4px;padding:1px 6px;margin-left:6px}
+.badge.off{color:var(--danger);border-color:var(--danger)}
+#blockHint{display:none}
+.kbd{font-family:var(--mono);background:var(--card);border:1px solid var(--line);border-radius:3px;padding:1px 5px;color:var(--accent);font-size:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>无人机参数化设计器</h1>
+  <span class="sub">改零件参数 → 重建机体 → 物理驱动的飞行表现</span>
+  <span class="tag">UAV PARAMETER STUDIO</span>
+</header>
+<div class="layout">
+  <div class="panel">
+    <h2>① 方案预设</h2>
+    <div class="seg" id="presets"></div>
+    <div class="legend" id="presetDesc" style="margin-top:8px"></div>
+
+    <h2>② 零件参数</h2>
+    <div id="sliders"></div>
+    <div class="alert bad" id="blockHint"></div>
+
+    <h2>③ 起飞状态 <span id="statusBadge" class="badge">可起飞</span></h2>
+    <div class="alert ok" id="flyHint">当前构型推重比 &gt; 1，可以起飞。</div>
+    <div class="legend" style="margin-top:8px">飞行由物理驱动：<b style="color:var(--fg)">推重比</b>决定爬升能力，<b style="color:var(--fg)">机动性</b>决定操控响应，<b style="color:var(--fg)">电池</b>决定续航——飞完会真的掉电降落。</div>
+
+    <h2>④ 质量分解</h2>
+    <div class="massbar" id="massBar"></div>
+    <div class="mlist" id="massList"></div>
+
+    <h2>⑤ 导出</h2>
+    <div class="seg"><button id="exportJson">导出方案 JSON</button><button id="resetView">重置视角</button></div>
+  </div>
+
+  <div class="stage">
+    <div id="loading">正在加载 3D 引擎…</div>
+    <canvas id="c"></canvas>
+    <div class="hud">
+      <div class="row">高度 <b id="hAlt">0.0</b> m　速度 <b id="hSpd">0.0</b> m/s</div>
+      <div class="row">油门 <b id="hThr">0</b>%　电量 <b id="hBat">100</b>%</div>
+      <div class="row">姿态 P<b id="hPit">0</b>° R<b id="hRol">0</b>° Y<b id="hYaw">0</b>°</div>
+      <div class="row">推重比 <b id="hTwr">–</b>　续航 <b id="hEnd">–</b>　评分 <b id="hScore">–</b></div>
+    </div>
+    <div class="hint">拖拽旋转 · 滚轮缩放 · <span class="kbd">WASD</span> 移动 · <span class="kbd">Q/E</span> 偏航 · <span class="kbd">空格</span> 上升 · <span class="kbd">Shift</span> 下降</div>
+    <div class="ctrl">
+      <div class="r"><button id="btnF">↑前</button></div>
+      <div class="r"><button id="btnL">←左</button><button id="btnB">↓后</button><button id="btnR">右→</button></div>
+      <div class="r lift"><button id="btnUp">上升</button><button id="btnDown">下降</button><button id="btnYL">↺偏航</button><button id="btnYR">↻偏航</button></div>
+      <div class="caption">按住持续操控 · 松手回中</div>
+    </div>
+  </div>
+</div>
+
+<div class="panel" style="margin:0 12px 12px">
+  <h2 style="margin-top:0">⑥ 性能指标（参数 → 表现，实时更新）</h2>
+  <div class="metrics">
+    <div class="metric" id="mTwr"><div class="lab">推重比 T/W</div><div class="val" id="vTwr">–</div><div class="bar"><i id="bTwr"></i></div></div>
+    <div class="metric" id="mEnd"><div class="lab">悬停续航</div><div class="val" id="vEnd">–</div><div class="bar"><i id="bEnd"></i></div></div>
+    <div class="metric" id="mSta"><div class="lab">稳定性</div><div class="val" id="vSta">–</div><div class="bar"><i id="bSta"></i></div></div>
+    <div class="metric" id="mAgi"><div class="lab">机动性</div><div class="val" id="vAgi">–</div><div class="bar"><i id="bAgi"></i></div></div>
+    <div class="metric"><div class="lab">最大拉力 / 起飞重</div><div class="val" id="vThr">–</div></div>
+    <div class="metric"><div class="lab">悬停电流 / 盘载</div><div class="val" id="vCur">–</div></div>
+  </div>
+  <div class="legend" style="margin-top:10px">综合评分 <b id="vScore" style="font-family:var(--mono);color:var(--accent);font-size:16px">–</b> / 100　·　推力 T = C<sub>T</sub>·ρ·n²·D⁴，续航由动量理论诱导功率推算。教学级估算，用于方案对比，非台架实测。</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+/* ============ 常量与参数表（与 core/ 逐式镜像） ============ */
+const RHO=1.225, G=9.81, RPM_LOAD=0.72, ETA_ELEC=0.72, CALIB=2.5, DISCHARGE=0.8;
+const PARAMS={
+  wheelbase:{n:'轴距',u:'mm',min:150,max:700,step:5},
+  arm_len:{n:'支臂长',u:'mm',min:60,max:320,step:5},
+  prop_d:{n:'桨径',u:'in',min:3,max:11,step:.1},
+  prop_pitch:{n:'桨距',u:'in',min:2,max:7,step:.1},
+  kv:{n:'电机 KV',u:'rpm/V',min:700,max:2600,step:10},
+  voltage:{n:'电池电压',u:'V',min:7.4,max:25.2,step:.1},
+  capacity:{n:'电池容量',u:'mAh',min:1000,max:12000,step:100},
+  n_motors:{n:'电机数',u:'个',min:4,max:6,step:1},
+  payload:{n:'载荷',u:'g',min:0,max:2000,step:10},
+  blades:{n:'桨叶数',u:'片',min:2,max:4,step:1},
+};
+const DEFAULT={wheelbase:220,arm_len:95,prop_d:5,prop_pitch:4.3,kv:2400,voltage:14.8,capacity:1300,n_motors:4,payload:0,blades:3};
+const PRESETS={
+  racer:{name:'竞速穿越机',desc:'小轴距高 KV，推重比大、机动灵活，但续航短',params:{...DEFAULT}},
+  camera:{name:'航拍巡航机',desc:'中轴距低 KV 大电池，续航长、飞行稳',params:{wheelbase:350,arm_len:150,prop_d:8,prop_pitch:4.5,kv:1000,voltage:16.8,capacity:5000,n_motors:4,payload:400,blades:2}},
+  cargo:{name:'重载平台',desc:'大轴距六电机，大载荷，盘载高、动作偏慢',params:{wheelbase:550,arm_len:230,prop_d:10,prop_pitch:5,kv:800,voltage:22.2,capacity:10000,n_motors:6,payload:1200,blades:3}},
+};
+const $=id=>document.getElementById(id);
+
+function massBreakdown(p){
+  const frame=.28*p.wheelbase+.9*p.n_motors*(p.arm_len/100);
+  const motorEach=26+(2600-p.kv)/1900*34, motors=p.n_motors*motorEach;
+  const battery=p.capacity/1000*(p.voltage/3.7)*28;
+  const propEach=p.prop_d**2*.22, props=p.n_motors*propEach;
+  const electronics=70, empty=frame+motors+battery+props+electronics;
+  return {frame,motors,battery,props,electronics,empty,payload:p.payload,total:empty+p.payload};
+}
+function band(x,lo,hi){if(x<lo)return x/lo;if(x<=hi)return 1;return Math.max(0,1-(x-hi)/(hi*2));}
+function scoreOf(twr,end,sta,agi){return Math.round(100*(.35*band(twr,2,4.5)+.25*Math.min(1,end/25)+.20*sta/100+.20*agi/100)*10)/10;}
+function solve(p){
+  const D=p.prop_d*.0254, nRps=p.kv*p.voltage/60*RPM_LOAD, tip=nRps*2*Math.PI*(D/2);
+  const ct=.075+(p.prop_pitch-2)*.008, bf={2:.86,3:1,4:1.08}[p.blades];
+  const tEach=ct*bf*RHO*nRps**2*D**4, tMax=p.n_motors*tEach;
+  const m=massBreakdown(p), weight=m.total/1000*G, twr=tMax/weight, hover=weight/tMax;
+  const disk=p.n_motors*Math.PI*(D/2)**2, loading=weight/disk;
+  const pInd=weight**1.5/Math.sqrt(2*RHO*disk), fm=.45+.025*p.prop_d;
+  const pElec=pInd/(fm*ETA_ELEC)*CALIB, current=pElec/p.voltage;
+  const endurance=p.capacity/1000/current*60*DISCHARGE;
+  const span=p.wheelbase/(p.prop_d*25.4);
+  const stability=Math.max(0,Math.min(100,30+span*32+Math.min(20,(p.wheelbase-150)/22)));
+  const agility=Math.max(0,Math.min(100,8+(twr-1)*15+(1-Math.min(1.5,span/3))*25-loading/12));
+  const warnings=[];let ok=true;
+  if(twr<1){ok=false;warnings.push('推重比不足 1.0，满油门也无法离地');}
+  if(tip>.75*343)warnings.push('桨尖线速度过高，效率骤降且噪声大');
+  if(hover>.9)warnings.push('悬停油门超过 90%，无爬升余量');
+  return {ok,warnings,mass:m,tMax,weight,twr,hover,disk,loading,current,endurance,tip,stability,agility,score:ok?scoreOf(twr,endurance,stability,agility):0};
+}
+
+/* ============ 状态 ============ */
+const state={params:{...DEFAULT},preset:'racer',m:null};
+const fly={x:0,y:0,z:0,vx:0,vy:0,vz:0,pitch:0,roll:0,yaw:0,tp:0,tr:0,ty:0,thr:0,bat:100,trail:[],dead:false};
+const keys={};
+
+/* ============ Three.js 场景 ============ */
+const canvas=$('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0b0f16);
+const camera=new THREE.PerspectiveCamera(45,1,.5,4000);
+const controls=new OrbitControls(camera,canvas);controls.enableDamping=true;controls.dampingFactor=.08;
+scene.add(new THREE.HemisphereLight(0xbcd6ff,0x1a2332,1.15));
+const sun=new THREE.DirectionalLight(0xffffff,1.7);sun.position.set(180,320,140);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-400;sun.shadow.camera.right=400;sun.shadow.camera.top=400;sun.shadow.camera.bottom=-400;sun.shadow.camera.far=1200;scene.add(sun);
+const grid=new THREE.GridHelper(2000,80,0x2a3a50,0x1a2534);grid.position.y=0;scene.add(grid);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(2000,2000),new THREE.ShadowMaterial({opacity:.28}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+
+const matFrame=new THREE.MeshStandardMaterial({color:0x3a4759,metalness:.55,roughness:.42});
+const matMotor=new THREE.MeshStandardMaterial({color:0x8b98a9,metalness:.8,roughness:.3});
+const matProp=new THREE.MeshStandardMaterial({color:0x4fd1c5,metalness:.3,roughness:.45,transparent:true,opacity:.85,side:THREE.DoubleSide});
+const matBattery=new THREE.MeshStandardMaterial({color:0x242d3c,metalness:.3,roughness:.6});
+const matPayload=new THREE.MeshStandardMaterial({color:0xf6ad55,metalness:.3,roughness:.5});
+const matHub=new THREE.MeshStandardMaterial({color:0x1b2432,metalness:.5,roughness:.4});
+
+// 无人机整体分组: 位置/姿态作用于它, 螺旋桨各自自转
+const drone=new THREE.Group();scene.add(drone);
+const body=new THREE.Group();drone.add(body);
+let propMeshes=[];
+let trailLine=null;
+
+function clearGroup(g){for(let i=g.children.length-1;i>=0;i--){const o=g.children[i];if(o.geometry)o.geometry.dispose();g.remove(o);}}
+function box(w,h,d,mat,x,y,z,parent){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
+function cyl(r,h,mat,x,y,z,parent,seg=16){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,seg),mat);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;}
+
+function buildDrone(){
+  clearGroup(body);propMeshes=[];
+  const p=state.params, S=1/10;              // mm -> 场景单位(1单位=10mm)
+  const wb=p.wheelbase*S, arm=p.arm_len*S, R=wb/2/Math.SQRT2; // X 型布局, 电机在四角
+  const propR=p.prop_d*25.4/2*S;             // 桨半径(场景单位)
+  // 中心板
+  box(arm*1.5,1.6,arm*1.1,matFrame,0,0,0,body);
+  box(arm*1.1,2.4,arm*.75,matBattery,0,-2.2,0,body);
+  // 支臂 + 电机 + 桨
+  const positions=[];
+  if(p.n_motors===4){positions.push([R,R],[-R,R],[-R,-R],[R,-R]);}
+  else{for(let i=0;i<6;i++){const a=Math.PI*2*i/6;positions.push([Math.cos(a)*R*1.05,Math.sin(a)*R*1.05]);}}
+  positions.forEach(([x,z],i)=>{
+    const armMesh=box(Math.hypot(x,z),1.3,1.3,matFrame,x/2,0,z/2,body);
+    armMesh.rotation.y=-Math.atan2(z,x);
+    cyl(propR*.16,3,matMotor,x,1.6,z,body);
+    cyl(propR*.1,4.2,matHub,x,3.6,z,body);
+    const blades=new THREE.Group();blades.position.set(x,5.6,z);
+    for(let b=0;b<p.blades;b++){
+      const blade=box(propR*1.5,.35,propR*.22,matProp,propR*.5,0,0,blades);
+      blade.rotation.y=b*Math.PI*2/p.blades;
+      blade.geometry.translate(propR*.5,0,0);
+    }
+    body.add(blades);propMeshes.push(blades);
+  });
+  // 载荷: 悬在机腹
+  if(p.payload>50){
+    const s=Math.min(9,3+p.payload/300);
+    box(s,s*.7,s,matPayload,0,-5.4,0,body);
+  }
+  fitView();
+}
+
+function fitView(){
+  const span=Math.max(48,state.params.wheelbase*.24+state.params.prop_d*4.5);
+  controls.target.set(0,span*.55,0);
+  camera.position.set(span*.95,span*.85,span*1.2);
+  camera.lookAt(0,span*.55,0);controls.update();
+}
+
+/* ============ UI 构建 ============ */
+function buildPresets(){
+  $('presets').innerHTML='';
+  for(const [k,v] of Object.entries(PRESETS)){
+    const b=document.createElement('button');b.textContent=v.name;b.dataset.k=k;
+    b.className=state.preset===k?'on':'';b.onclick=()=>applyPreset(k);$('presets').appendChild(b);
+  }
+  $('presetDesc').textContent=PRESETS[state.preset].desc;
+}
+function buildSliders(){
+  $('sliders').innerHTML='';
+  for(const [k,cfg] of Object.entries(PARAMS)){
+    const d=document.createElement('div');d.className='slider';
+    d.innerHTML=`<label><span class="k">${cfg.n}</span><span class="v" id="v_${k}">${state.params[k]} ${cfg.u}</span></label>
+      <input type="range" id="s_${k}" min="${cfg.min}" max="${cfg.max}" step="${cfg.step}" value="${state.params[k]}">`;
+    $('sliders').appendChild(d);
+    $('s_'+k).oninput=e=>{
+      let val=parseFloat(e.target.value);
+      // 诚实拦截: 整数型参数
+      if(k==='n_motors'||k==='blades')val=Math.round(val);
+      state.params[k]=val;state.preset='custom';
+      $('v_'+k).textContent=`${val} ${cfg.u}`;
+      buildPresets();recompute();
+    };
+  }
+}
+function applyPreset(k){
+  state.preset=k;state.params={...PRESETS[k].params};
+  for(const [key,cfg] of Object.entries(PARAMS)){
+    $('s_'+key).value=state.params[key];
+    $('v_'+key).textContent=`${state.params[key]} ${cfg.u}`;
+  }
+  buildPresets();recompute();
+}
+
+/* ============ 计算与展示 ============ */
+function setMetric(id,val,max,cls){
+  const el=$(id);el.className='metric'+(cls?' '+cls:'');
+}
+function recompute(){
+  const m=solve(state.params);state.m=m;
+  // 性能面板
+  $('vTwr').innerHTML=`${m.twr.toFixed(2)}<small>×</small>`;
+  $('vEnd').innerHTML=`${m.endurance.toFixed(1)}<small>min</small>`;
+  $('vSta').innerHTML=`${m.stability.toFixed(0)}<small>/100</small>`;
+  $('vAgi').innerHTML=`${m.agility.toFixed(0)}<small>/100</small>`;
+  $('vThr').innerHTML=`${(m.tMax/9.81).toFixed(0)}<small>g / ${m.mass.total.toFixed(0)} g</small>`;
+  $('vCur').innerHTML=`${m.current.toFixed(1)}<small>A / ${m.loading.toFixed(0)} N/m²</small>`;
+  $('vScore').textContent=m.ok?m.score:'—';
+  // 舞台 HUD 同步核心指标
+  $('hTwr').textContent=m.twr.toFixed(2)+'×';
+  $('hEnd').textContent=m.endurance.toFixed(1)+'min';
+  $('hScore').textContent=m.ok?m.score:'—';
+  $('bTwr').style.width=Math.min(100,m.twr/7*100)+'%';
+  $('bEnd').style.width=Math.min(100,m.endurance/25*100)+'%';
+  $('bSta').style.width=m.stability+'%';
+  $('bAgi').style.width=m.agility+'%';
+  setMetric('mTwr',m.twr,7,m.ok?(m.twr<1.5?'warn':'good'):'bad');
+  setMetric('mEnd',m.endurance,25,m.endurance<5?'warn':'good');
+  // 状态与提示
+  const badge=$('statusBadge'),hint=$('flyHint');
+  if(m.ok){
+    badge.textContent='可起飞';badge.className='badge';
+    hint.className='alert ok';hint.textContent=`推重比 ${m.twr.toFixed(2)} > 1，满油门拉力 ${(m.tMax/9.81).toFixed(0)}g，可以离地。`;
+    if(m.warnings.length){hint.className='alert warn';hint.textContent=m.warnings.join('；');}
+  }else{
+    badge.textContent='无法起飞';badge.className='badge off';
+    hint.className='alert bad';hint.textContent=m.warnings.join('；')+'。请减小载荷、加大桨径或提高电压/KV。';
+  }
+  // 质量分解条
+  const mm=m.mass, parts=[['机架',mm.frame,0x3a4759],['电机',mm.motors,0x8b98a9],['电池',mm.battery,0x4fd1c5],['桨',mm.props,0x68d391],['电子',mm.electronics,0xf6ad55],['载荷',mm.payload,0xeb5757]];
+  $('massBar').innerHTML=parts.filter(p=>p[1]>0).map(p=>`<i style="width:${p[1]/mm.total*100}%;background:#${p[2].toString(16).padStart(6,'0')}" title="${p[0]} ${p[1].toFixed(0)}g"></i>`).join('');
+  $('massList').innerHTML=parts.map(p=>`${p[0]} ${p[1].toFixed(0)}g`).join(' · ')+`　合计 ${mm.total.toFixed(0)}g`;
+  buildDrone();
+}
+
+/* ============ 飞行控制 ============ */
+function setKey(code,down){keys[code]=down;}
+const keyMap={KeyW:'tp',ArrowUp:'tp',KeyS:'tp',ArrowDown:'tp',KeyA:'tr',ArrowLeft:'tr',KeyD:'tr',ArrowRight:'tr',KeyQ:'ty',KeyE:'ty',Space:'up',ShiftLeft:'down',ShiftRight:'down'};
+addEventListener('keydown',e=>{if(keyMap[e.code]){e.preventDefault();setKey(e.code,true);}});
+addEventListener('keyup',e=>{if(keyMap[e.code]){e.preventDefault();setKey(e.code,false);}});
+function bindBtn(id,code){
+  const b=$(id);
+  const on=e=>{e.preventDefault();setKey(code,true);b.classList.add('on');};
+  const off=e=>{e.preventDefault();setKey(code,false);b.classList.remove('on');};
+  b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);
+  b.addEventListener('pointerleave',off);b.addEventListener('pointercancel',off);
+}
+bindBtn('btnF','KeyW');bindBtn('btnB','KeyS');bindBtn('btnL','KeyA');bindBtn('btnR','KeyD');
+bindBtn('btnUp','Space');bindBtn('btnDown','ShiftLeft');
+bindBtn('btnYL','KeyQ');bindBtn('btnYR','KeyE');
+
+function stepFlight(dt){
+  const m=state.m;if(!m)return;
+  const S=1/10;
+  if(!m.ok||fly.dead){
+    // 无法起飞 / 电量耗尽: 缓降贴地
+    fly.y=Math.max(.6,fly.y-dt*12);fly.vx=fly.vy=fly.vz=0;
+    fly.thr=0;fly.tp=fly.tr=0;
+  }else{
+    const resp=Math.min(1,dt*(.8+m.agility/45));   // 机动性 -> 姿态响应
+    const tgtP=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
+    const tgtR=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
+    const tgtY=(keys.KeyE?1:0)-(keys.KeyQ?1:0);
+    fly.pitch+=(tgtP*.32-fly.pitch)*resp;
+    fly.roll+=(tgtR*.32-fly.roll)*resp;
+    fly.yaw+=(tgtY*1.5-fly.yaw)*resp;
+    // 油门: 悬停基准 + 升降输入, 受推重比约束
+    const lift=(keys.Space?1:0)-(keys.ShiftLeft||keys.ShiftRight?1:0);
+    fly.thr=Math.max(m.hover,Math.min(1,m.hover+lift*.35));
+    // 垂直净加速度由推重比决定
+    const massKg=m.mass.total/1000;
+    const aUp=(m.tMax*fly.thr-m.weight)/massKg;
+    fly.vy+=aUp*dt;fly.vy*=Math.pow(.5,dt);      // 阻尼
+    // 水平加速度由倾斜产生(受机动性缩放)
+    const agilityScale=.5+m.agility/200;
+    const ax=-Math.sin(fly.yaw)*(Math.sin(fly.pitch))*G*agilityScale;
+    const az= Math.cos(fly.yaw)*(Math.sin(fly.pitch))*G*agilityScale;
+    const axr= Math.cos(fly.yaw)*(Math.sin(fly.roll))*G*agilityScale;
+    const azr= Math.sin(fly.yaw)*(Math.sin(fly.roll))*G*agilityScale;
+    fly.vx+=(ax+axr)*dt;fly.vz+=(az+azr)*dt;
+    fly.vx*=Math.pow(.6,dt);fly.vz*=Math.pow(.6,dt);
+    fly.x+=fly.vx*dt*S;fly.y+=fly.vy*dt*S;fly.z+=fly.vz*dt*S;
+    fly.x=Math.max(-140,Math.min(140,fly.x));fly.z=Math.max(-140,Math.min(140,fly.z));
+    fly.y=Math.max(.6,Math.min(160,fly.y));
+    // 电量: 悬停电流与容量决定放电, 归零则动力失效
+    // 满电悬停时长(秒) = capacity/1000/current*3600, 实时倍率 = thr/hover
+    const hoverSec=state.params.capacity/1000/m.current*3600*DISCHARGE;
+    const drain=(fly.thr/m.hover)/hoverSec*100*dt;
+    fly.bat-=drain;
+    if(fly.bat<=0){fly.bat=0;fly.dead=true;}
+    if(fly.y<=.62&&lift<0)fly.dead=false;
+  }
+  if(!m.ok)fly.bat=100;
+  drone.position.set(fly.x,fly.y,fly.z);
+  drone.rotation.set(fly.pitch,fly.yaw,fly.roll,'YXZ');
+  // 桨叶自转: 速度随油门
+  propMeshes.forEach((pg,i)=>pg.rotation.y+=dt*(12+fly.thr*38)*(i%2?1:-1));
+  // HUD
+  $('hAlt').textContent=(fly.y/10).toFixed(1);
+  $('hSpd').textContent=(Math.hypot(fly.vx,fly.vy,fly.vz)/10).toFixed(1);
+  $('hThr').textContent=(fly.thr*100).toFixed(0);
+  $('hBat').textContent=fly.bat.toFixed(0);
+  $('hPit').textContent=(fly.pitch*57.3).toFixed(0);
+  $('hRol').textContent=(fly.roll*57.3).toFixed(0);
+  $('hYaw').textContent=((fly.yaw*57.3)%360).toFixed(0);
+  // 电量低提示
+  if(fly.dead&&!fly._notified){
+    fly._notified=true;
+    const h=$('flyHint');h.className='alert warn';h.textContent='电量耗尽，动力失效，无人机正在降落。点击「重置视角」不会补电——加大电池容量再试。';
+  }
+}
+function resetFlight(){
+  fly.x=fly.z=fly.vx=fly.vy=fly.vz=0;fly.pitch=fly.roll=fly.yaw=0;
+  fly.thr=0;fly.bat=100;fly.dead=false;fly._notified=false;
+  fly.y=28;   // 初始悬停在 2.8m, 打开页面即是飞行状态
+}
+
+/* ============ 主循环 ============ */
+function resize(){
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(canvas.width!==w*devicePixelRatio||canvas.height!==h*devicePixelRatio){
+    renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+  }
+}
+let last=0;
+function loop(ts){
+  requestAnimationFrame(loop);resize();
+  const dt=Math.min(.05,(ts-last)/1000||0);last=ts;
+  stepFlight(dt);controls.update();renderer.render(scene,camera);
+}
+
+/* ============ 事件绑定与初始化 ============ */
+$('exportJson').onclick=()=>{
+  const data={tool:'UAV Parameter Studio',preset:state.preset,params:state.params,metrics:state.m};
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download=`uav-${state.preset}-${Date.now()}.json`;a.click();URL.revokeObjectURL(a.href);
+};
+$('resetView').onclick=()=>{fitView();resetFlight();};
+
+buildPresets();buildSliders();recompute();resetFlight();
+resize();$('loading').remove();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
