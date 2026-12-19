@@ -5,6 +5,7 @@ sys.path.insert(0, ".")
 
 from core.config import PRESETS, DEFAULT_PARAMS, PARAMS
 from core.physics import solve, mass_breakdown, score_of
+from core.parts import PART_GROUPS, apply_variant, infer_parts, validate_catalog
 
 
 class TestPhysics(unittest.TestCase):
@@ -48,6 +49,32 @@ class TestPhysics(unittest.TestCase):
     def test_score_range(self):
         self.assertGreaterEqual(score_of(3, 10, 80, 70), 0)
         self.assertLessEqual(score_of(3, 10, 80, 70), 100)
+
+
+class TestPartRecombination(unittest.TestCase):
+
+    def test_catalog_valid(self):
+        self.assertEqual(validate_catalog(), [])
+
+    def test_variant_writes_params(self):
+        p = apply_variant(DEFAULT_PARAMS, "prop", "quad")
+        self.assertEqual((p["blades"], p["prop_d"]), (4, 10.0))
+        self.assertEqual(DEFAULT_PARAMS["blades"], 3, "不应修改入参")
+
+    def test_infer_presets(self):
+        self.assertEqual(infer_parts(PRESETS["racer"]["params"])["frame"], "plate")
+        self.assertEqual(infer_parts(PRESETS["camera"]["params"])["battery"], "s6")
+        self.assertEqual(infer_parts(PRESETS["cargo"]["params"])["frame"], "hex")
+
+    def test_unmatched_group_is_custom(self):
+        p = dict(DEFAULT_PARAMS)
+        p["prop_pitch"] = 6.6
+        self.assertIsNone(infer_parts(p)["prop"])
+
+    def test_swapped_parts_change_performance(self):
+        light = apply_variant(DEFAULT_PARAMS, "prop", "tri")
+        heavy = apply_variant(DEFAULT_PARAMS, "prop", "quad")
+        self.assertGreater(solve(heavy)["t_max"], solve(light)["t_max"])
 
 
 if __name__ == "__main__":
