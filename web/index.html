@@ -86,6 +86,10 @@ body.light .ctrl button{background:#f0f4f9}
 body.light .hud .row b{color:#0f9c8f}
 body.light .ctrl .caption,body.light .hint{color:#5b6e85}
 body.light .alert.warn{background:rgba(194,105,26,.1)}body.light .alert.bad{background:rgba(214,69,69,.1)}body.light .alert.ok{background:rgba(26,156,98,.1)}
+/* 悬浮面板一键隐藏: 想看完整机体时点右下角按钮或按 H */
+#btnUi{position:absolute;right:10px;bottom:12px;z-index:4;font-size:11px;padding:5px 9px;opacity:.8}
+#btnUi:hover{opacity:1}
+body.hide-ui .hud,body.hide-ui .hint,body.hide-ui .ctrl{display:none}
 </style>
 </head>
 <body>
@@ -156,6 +160,7 @@ body.light .alert.warn{background:rgba(194,105,26,.1)}body.light .alert.bad{back
       <div class="r"><button id="btnRouteStage" class="wide demo">▶ 航线演示</button><button id="btnAxis" class="wide demo">轴组合测试</button></div>
       <div class="caption">按住持续操控 · 前后/左右/升降/偏航可任意组合同时按</div>
     </div>
+    <button id="btnUi" title="隐藏/显示悬浮面板，完整查看机体（快捷键 H）">隐藏面板</button>
   </div>
 </div>
 
@@ -561,15 +566,37 @@ function buildDrone(){
   makeLabel('电调',PART_COLORS.esc,-R*.7,0,R*.9,[-1,-.2,1],1.2);
   makeLabel('螺旋桨',PART_COLORS.prop,R+5,12,R+5,[1,1,1],1.6);
   makeLabel('起落架',PART_COLORS.landing,0,-10,-arm*.9,[0,-1,-1],1.5);
-  if(load!=='none')makeLabel('载荷',PART_COLORS.payload,0,-12,arm*.7,[0,-1,1],1.8);
-  fitView();applyExplode();
+  if(load!=='none')  makeLabel('载荷',PART_COLORS.payload,0,-12,arm*.7,[0,-1,1],1.8);
+  adaptViewToSize();applyExplode();
 }
 
+// 机体尺度: 相机按它的变化比例调整距离, 保持构图恒定
+function modelSpan(){return Math.max(48,state.params.wheelbase*.24+state.params.prop_d*4.5);}
+
+// 参数变化后不再把相机拉回默认位置: 只按机体尺寸变化比例缩放相机距离,
+// 用户调好的观察角度、远近、平移全部保留, 机体始终以相同构图留在画面里。
+let lastFittedSpan=null;
+function adaptViewToSize(){
+  const span=modelSpan();
+  if(lastFittedSpan===null){fitView();return;}
+  const ratio=span/lastFittedSpan;
+  if(Math.abs(ratio-1)<0.005)return;
+  const off=camera.position.clone().sub(controls.target).multiplyScalar(ratio);
+  camera.position.copy(controls.target).add(off);
+  controls.update();
+  lastFittedSpan=span;
+}
+
+// 完整取景: 仅首次加载 / 点「重置视角」/ 航线结束时使用
 function fitView(){
-  const span=Math.max(48,state.params.wheelbase*.24+state.params.prop_d*4.5);
-  controls.target.set(0,span*.55,0);
-  camera.position.set(span*.95,span*.85,span*1.2);
-  camera.lookAt(0,span*.55,0);controls.update();
+  const span=modelSpan();
+  // 目标对准机体初始悬停高度(固定 28, 与 resetFlight 一致), 不依赖飞行实时 y,
+  // 避免机体被压到画面下方被操控栏挡住
+  const ty=28;
+  controls.target.set(0,ty,0);
+  camera.position.set(span*.95,ty+span*.85,span*1.2);
+  camera.lookAt(controls.target);controls.update();
+  lastFittedSpan=span;
 }
 
 /* ============ 零件选型 UI ============ */
@@ -962,6 +989,16 @@ $('btnAxis').onclick=()=>{
 };
 
 $('btnTheme').onclick=()=>applyTheme(THEME==='light'?'dark':'light');
+
+// 悬浮面板一键隐藏: 想看完整机体时用右下角按钮或 H 键, 不影响键盘飞行操控
+function toggleUI(){
+  const hide=document.body.classList.toggle('hide-ui');
+  $('btnUi').textContent=hide?'显示面板':'隐藏面板';
+}
+$('btnUi').onclick=toggleUI;
+addEventListener('keydown',e=>{
+  if(e.code==='KeyH'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();toggleUI();}
+});
 
 buildPresets();buildSliders();buildPartUI();recompute();resetFlight();buildRoute();
 applyTheme('light');   // 默认白色浅色主题
