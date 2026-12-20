@@ -594,7 +594,8 @@ function fitView(){
   // 避免机体被压到画面下方被操控栏挡住
   const ty=28;
   controls.target.set(0,ty,0);
-  camera.position.set(span*.95,ty+span*.85,span*1.2);
+  // 默认拉近约 1.5 倍, 机体一打开就占据更大画面, 不必每次手动放大
+  camera.position.set(span*.64,ty+span*.58,span*.82);
   camera.lookAt(controls.target);controls.update();
   lastFittedSpan=span;
 }
