@@ -90,6 +90,14 @@ body.light .alert.warn{background:rgba(194,105,26,.1)}body.light .alert.bad{back
 #btnUi{position:absolute;right:10px;bottom:12px;z-index:4;font-size:11px;padding:5px 9px;opacity:.8}
 #btnUi:hover{opacity:1}
 body.hide-ui .hud,body.hide-ui .hint,body.hide-ui .ctrl{display:none}
+/* 一键演示字幕条: 舞台顶部居中, 逐阶段讲解当前功能 */
+.demoCap{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:5;display:none;align-items:center;gap:10px;
+  background:rgba(13,20,32,.94);border:1px solid var(--accent);border-radius:9px;padding:9px 15px;max-width:82%;pointer-events:none}
+.demoCap .n{font-family:var(--mono);font-size:11px;color:var(--bg);background:var(--accent);border-radius:5px;padding:3px 7px;white-space:nowrap}
+.demoCap .txt{font-size:13px;color:var(--fg);line-height:1.4}
+.demoCap .txt b{color:var(--accent);font-weight:500}
+body.light .demoCap{background:rgba(255,255,255,.96);border-color:var(--accent);box-shadow:0 3px 14px rgba(20,40,70,.12)}
+body.hide-ui .demoCap{display:none!important}
 </style>
 </head>
 <body>
@@ -152,12 +160,14 @@ body.hide-ui .hud,body.hide-ui .hint,body.hide-ui .ctrl{display:none}
       <div class="row" id="axisRow" style="display:none;color:var(--warn)">组合 <b id="axisText">–</b></div>
     </div>
     <div class="hint">拖拽旋转 · 滚轮缩放 · <span class="kbd">WASD</span> 前后左右 · <span class="kbd">Q/E</span> 偏航 · <span class="kbd">空格/Shift</span> 升降 · 任意组合同时按</div>
+    <div class="demoCap" id="demoCap"><span class="n" id="demoN">1/6</span><span class="txt" id="demoTxt">准备演示…</span></div>
     <div class="ctrl">
       <div class="r"><button id="btnF">↑前</button></div>
       <div class="r"><button id="btnL">←左</button><button id="btnB">↓后</button><button id="btnR">右→</button></div>
       <div class="r lift"><button id="btnUp">上升</button><button id="btnDown">下降</button><button id="btnYL">↺偏航</button><button id="btnYR">↻偏航</button></div>
       <div class="r"><button id="btnPause" class="wide">暂停</button><button id="btnExplode" class="wide acc">爆炸视图</button><button id="btnReset" class="wide">复位充电</button></div>
       <div class="r"><button id="btnRouteStage" class="wide demo">▶ 航线演示</button><button id="btnAxis" class="wide demo">轴组合测试</button></div>
+      <div class="r"><button id="btnDemo" class="wide acc">▶ 一键演示（自动讲解全流程）</button></div>
       <div class="caption">按住持续操控 · 前后/左右/升降/偏航可任意组合同时按</div>
     </div>
     <button id="btnUi" title="隐藏/显示悬浮面板，完整查看机体（快捷键 H）">隐藏面板</button>
@@ -292,6 +302,8 @@ const state={params:{...DEFAULT},preset:'racer',m:null,running:true,explode:0,pa
 const fly={x:0,y:0,z:0,vx:0,vy:0,vz:0,pitch:0,roll:0,yaw:0,tp:0,tr:0,ty:0,thr:0,bat:100,trail:[],dead:false};
 const keys={},btnHeld={},btnPointers={},axisKeys=new Set();
 let axisTest=null;
+// 一键演示: 串接换型/组合飞行/航线/爆炸的阶段状态机
+const demo={active:false,i:0,t:0};
 
 /* ============ Three.js 场景 ============ */
 const canvas=$('c');
@@ -644,7 +656,7 @@ function buildPartUI(){
     $('partGroups').appendChild(d);
     for(const [k,o] of Object.entries(cfg.opts)){
       const b=document.createElement('button');b.textContent=o.n;b.dataset.g=g;b.dataset.k=k;
-      b.onclick=()=>applyVariant(g,k);$('pgs_'+g).appendChild(b);
+      b.onclick=()=>{stopDemo();applyVariant(g,k);};$('pgs_'+g).appendChild(b);
     }
   }
   syncPartsUI();
@@ -655,7 +667,7 @@ function buildPresets(){
   $('presets').innerHTML='';
   for(const [k,v] of Object.entries(PRESETS)){
     const b=document.createElement('button');b.textContent=v.name;b.dataset.k=k;
-    b.className=state.preset===k?'on':'';b.onclick=()=>applyPreset(k);$('presets').appendChild(b);
+    b.className=state.preset===k?'on':'';b.onclick=()=>{stopDemo();applyPreset(k);};$('presets').appendChild(b);
   }
   $('presetDesc').textContent=PRESETS[state.preset]?.desc||'自定义参数：在所选零件基础上微调，未套用任何预设。';
 }
@@ -667,6 +679,7 @@ function buildSliders(){
       <input type="range" id="s_${k}" min="${cfg.min}" max="${cfg.max}" step="${cfg.step}" value="${state.params[k]}">`;
     $('sliders').appendChild(d);
     $('s_'+k).oninput=e=>{
+      stopDemo();
       let val=parseFloat(e.target.value);
       // 诚实拦截: 整数型参数
       if(k==='n_motors'||k==='blades')val=Math.round(val);
@@ -856,6 +869,54 @@ function resetFlight(){
   }
 }
 
+/* ============ 一键演示脚本 ============ */
+// 阶段定义: 每步调用现有功能(applyPreset / axisTest / startRoute / 爆炸), 复用而非重写
+const DEMO_STEPS=[
+  {dur:3.2,cap:'第 1 步 · 竞速穿越机：默认构型，推重比大、机动灵活',
+   enter(){stopRoute();axisTest=null;axisKeys.clear();state.running=true;syncPauseUI();
+     state.explode=0;applyExplode();applyPreset('racer');resetFlight();fitView();}},
+  {dur:3.6,cap:'第 2 步 · 一键换型：整套零件参数切换，机体实时重建为重载平台',
+   enter(){axisTest=null;axisKeys.clear();applyPreset('cargo');resetFlight();}},
+  {dur:13,cap:'第 3 步 · 组合操控：前后/左右/升降/偏航 任意方向同时按（复用轴组合测试）',
+   enter(){stopRoute();applyPreset('racer');resetFlight();state.running=true;syncPauseUI();
+     axisTest={t:0};$('btnAxis').classList.add('on');$('axisRow').style.display='block';}},
+  {dur:15,cap:'第 4 步 · 空间航线：沿三维航迹自动飞行，起飞→爬升→转弯→返航',
+   enter(){axisTest=null;axisKeys.clear();$('btnAxis').classList.remove('on');$('axisRow').style.display='none';
+     startRoute();}},
+  {dur:5.5,cap:'第 5 步 · 爆炸视图：飞控/电调/轴承/螺丝等内部小零件逐层分离',
+   enter(){stopRoute();resetFlight();fitView();state.explode=.9;applyExplode();}},
+  {dur:3,cap:'第 6 步 · 收尾复位：回到完整机体，可继续手动改参数试飞',
+   enter(){state.explode=0;applyExplode();applyPreset('racer');resetFlight();fitView();}},
+];
+function demoCaption(){const s=DEMO_STEPS[demo.i];if(!s)return;
+  $('demoN').textContent=(demo.i+1)+'/'+DEMO_STEPS.length;$('demoTxt').textContent=s.cap;}
+function startDemo(){
+  if(demo.active){stopDemo();return;}
+  demo.active=true;demo.i=0;demo.t=0;
+  $('demoCap').style.display='flex';$('btnDemo').classList.add('on');$('btnDemo').textContent='■ 停止演示';
+  const h=$('flyHint');h.className='alert ok';h.textContent='一键演示中：按预设→换型→组合飞行→航线→爆炸顺序自动讲解。按任意操控键可随时接管中断。';
+  DEMO_STEPS[0].enter();demoCaption();
+}
+function stopDemo(){
+  if(!demo.active)return;
+  demo.active=false;demo.t=0;
+  axisTest=null;axisKeys.clear();$('btnAxis').classList.remove('on');$('axisRow').style.display='none';
+  if(state.route.active)stopRoute();
+  $('demoCap').style.display='none';$('btnDemo').classList.remove('on');$('btnDemo').textContent='▶ 一键演示（自动讲解全流程）';
+}
+function stepDemo(dt){
+  if(!demo.active)return;
+  demo.t+=dt;
+  const s=DEMO_STEPS[demo.i];if(!s){stopDemo();return;}
+  if(demo.t>=s.dur){
+    demo.i++;demo.t=0;
+    if(demo.i>=DEMO_STEPS.length){stopDemo();
+      const h=$('flyHint');h.className='alert ok';h.textContent='演示完成：已复位到竞速构型，现在可以自己改参数、飞行或接管航线。';
+      return;}
+    DEMO_STEPS[demo.i].enter();demoCaption();
+  }
+}
+
 /* ============ 空间航线演示 ============ */
 // 航点: 场景单位(1单位=10mm), 起飞→前飞→爬升→转弯→盘旋→下降→返航→悬停
 const ROUTE_PTS=[
@@ -938,7 +999,7 @@ function stopRoute(){
   fitView();
 }
 function toggleRoute(){state.route.active&&state.route.playing?pauseRoute():startRoute();}
-function takeOver(){if(state.route.active)stopRoute();}
+function takeOver(){if(demo.active)stopDemo();if(state.route.active)stopRoute();}
 
 /* ============ 主循环 ============ */
 function resize(){
@@ -951,7 +1012,7 @@ let last=0;
 function loop(ts){
   requestAnimationFrame(loop);resize();
   const dt=Math.min(.05,(ts-last)/1000||0);last=ts;
-  stepFlight(dt);controls.update();renderer.render(scene,camera);
+  stepDemo(dt);stepFlight(dt);controls.update();renderer.render(scene,camera);
 }
 
 /* ============ 事件绑定与初始化 ============ */
@@ -963,16 +1024,19 @@ $('exportJson').onclick=()=>{
   a.download=`uav-${state.preset}-${Date.now()}.json`;a.click();URL.revokeObjectURL(a.href);
 };
 $('resetView').onclick=()=>fitView();
-$('btnReset').onclick=()=>{stopRoute();axisTest=null;axisKeys.clear();$('btnAxis').classList.remove('on');resetFlight();};
+$('btnDemo').onclick=startDemo;
+$('btnReset').onclick=()=>{stopDemo();stopRoute();axisTest=null;axisKeys.clear();$('btnAxis').classList.remove('on');resetFlight();};
 $('btnPause').onclick=()=>{state.running=!state.running;syncPauseUI();};
 $('btnExplode').onclick=()=>{
+  stopDemo();
   state.explode=state.explode>.02?0:.85;
   applyExplode();
 };
-$('explodeRange').oninput=e=>{state.explode=parseFloat(e.target.value)/100;applyExplode();};
-$('btnRoute').onclick=toggleRoute;$('btnRouteStage').onclick=toggleRoute;
-$('btnRouteClear').onclick=()=>{stopRoute();resetFlight();};
+$('explodeRange').oninput=e=>{stopDemo();state.explode=parseFloat(e.target.value)/100;applyExplode();};
+$('btnRoute').onclick=()=>{stopDemo();toggleRoute();};$('btnRouteStage').onclick=()=>{stopDemo();toggleRoute();};
+$('btnRouteClear').onclick=()=>{stopDemo();stopRoute();resetFlight();};
 $('routeRange').oninput=e=>{
+  stopDemo();
   const R=state.route;if(!R.curve)buildRoute();
   R.t=parseFloat(e.target.value)/100;R.playing=false;
   R.active=true;R.line.visible=true;R.dots.forEach(d=>d.visible=true);
@@ -983,6 +1047,7 @@ $('routeRange').oninput=e=>{
   $('routeBadge').textContent='已定位';
 };
 $('btnAxis').onclick=()=>{
+  stopDemo();
   if(axisTest){axisTest=null;axisKeys.clear();$('btnAxis').classList.remove('on');$('axisRow').style.display='none';return;}
   stopRoute();state.running=true;syncPauseUI();
   axisTest={t:0};$('btnAxis').classList.add('on');
