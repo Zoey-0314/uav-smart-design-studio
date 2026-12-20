@@ -184,7 +184,8 @@ body.hide-ui .demoCap{display:none!important}
     <div class="metric"><div class="lab">最大拉力 / 起飞重</div><div class="val" id="vThr">–</div></div>
     <div class="metric"><div class="lab">悬停电流 / 盘载</div><div class="val" id="vCur">–</div></div>
   </div>
-  <div class="legend" style="margin-top:10px">综合评分 <b id="vScore" style="font-family:var(--mono);color:var(--accent);font-size:16px">–</b> / 100　·　推力 T = C<sub>T</sub>·ρ·n²·D⁴，续航由动量理论诱导功率推算。教学级估算，用于方案对比，非台架实测。</div>
+  <div class="legend" style="margin-top:10px">综合评分 <b id="vScore" style="font-family:var(--mono);color:var(--accent);font-size:16px" title="权重：推重比 35%（2~4.5 为佳）· 续航 25%（25min 满分）· 稳定性 20% · 机动性 20%。教学级启发式权重，用于方案对比。">–</b> / 100　·　推力 T = C<sub>T</sub>·ρ·n²·D⁴，续航由动量理论诱导功率推算。教学级估算，用于方案对比，非台架实测。</div>
+  <div class="legend" style="margin-top:4px;opacity:.85">权重：推重比 35% · 续航 25% · 稳定 20% · 机动 20%（启发式，非优化目标）</div>
 </div>
 
 <script type="module">
@@ -194,29 +195,30 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 /* ============ 常量与参数表（与 core/ 逐式镜像） ============ */
 const RHO=1.225, G=9.81, RPM_LOAD=0.72, ETA_ELEC=0.72, CALIB=2.5, DISCHARGE=0.8;
 const PARAMS={
-  wheelbase:{n:'轴距',u:'mm',min:150,max:700,step:5},
-  arm_len:{n:'支臂长',u:'mm',min:60,max:320,step:5},
+  wheelbase:{n:'轴距',u:'mm',min:150,max:700,step:10},
+  // 支臂长 = 中心到电机距离 = 轴距/2, 与轴距联动, 范围严格对应 150~700
+  arm_len:{n:'支臂长',u:'mm',min:75,max:350,step:5},
   prop_d:{n:'桨径',u:'in',min:3,max:11,step:.1},
   prop_pitch:{n:'桨距',u:'in',min:2,max:7,step:.1},
   kv:{n:'电机 KV',u:'rpm/V',min:700,max:2600,step:10},
   voltage:{n:'电池电压',u:'V',min:7.4,max:25.2,step:.1},
   capacity:{n:'电池容量',u:'mAh',min:1000,max:12000,step:100},
-  n_motors:{n:'电机数',u:'个',min:4,max:6,step:1},
+  n_motors:{n:'电机数',u:'个',min:4,max:6,step:2}, // 只有 4/6, 3D 布局才有对应几何
   payload:{n:'载荷',u:'g',min:0,max:2000,step:10},
   blades:{n:'桨叶数',u:'片',min:2,max:4,step:1},
 };
-const DEFAULT={wheelbase:220,arm_len:95,prop_d:5,prop_pitch:4.3,kv:2400,voltage:14.8,capacity:1300,n_motors:4,payload:0,blades:3};
+const DEFAULT={wheelbase:220,arm_len:110,prop_d:5,prop_pitch:4.3,kv:2400,voltage:14.8,capacity:1300,n_motors:4,payload:0,blades:3};
 const PRESETS={
   racer:{name:'竞速穿越机',desc:'小轴距高 KV，推重比大、机动灵活，但续航短',params:{...DEFAULT}},
-  camera:{name:'航拍巡航机',desc:'中轴距低 KV 大电池，续航长、飞行稳',params:{wheelbase:350,arm_len:150,prop_d:8,prop_pitch:4.5,kv:1000,voltage:16.8,capacity:5000,n_motors:4,payload:400,blades:2}},
-  cargo:{name:'重载平台',desc:'大轴距六电机，大载荷，盘载高、动作偏慢',params:{wheelbase:550,arm_len:230,prop_d:10,prop_pitch:5,kv:800,voltage:22.2,capacity:10000,n_motors:6,payload:1200,blades:3}},
+  camera:{name:'航拍巡航机',desc:'中轴距低 KV 大电池，续航长、飞行稳',params:{wheelbase:350,arm_len:175,prop_d:8,prop_pitch:4.5,kv:1000,voltage:22.2,capacity:5000,n_motors:4,payload:400,blades:2}},
+  cargo:{name:'重载平台',desc:'大轴距六电机，大载荷，盘载高、动作偏慢',params:{wheelbase:700,arm_len:350,prop_d:10,prop_pitch:5,kv:800,voltage:22.2,capacity:10000,n_motors:6,payload:1200,blades:3}},
 };
 // 零件货架: 每个选项是一整组参数, 选择即"换件重组", 与 core/parts.py 同构
 const PART_GROUPS={
   frame:{n:'机架构型',opts:{
-    plate:{n:'平板机架',params:{wheelbase:220,arm_len:95,n_motors:4}},
-    xframe:{n:'X型碳架',params:{wheelbase:350,arm_len:150,n_motors:4}},
-    hex:{n:'六臂平台',params:{wheelbase:550,arm_len:230,n_motors:6}},
+    plate:{n:'平板机架',params:{wheelbase:220,arm_len:110,n_motors:4}},
+    xframe:{n:'X型碳架',params:{wheelbase:350,arm_len:175,n_motors:4}},
+    hex:{n:'六臂平台',params:{wheelbase:700,arm_len:350,n_motors:6}},
   }},
   motor:{n:'电机型号',opts:{
     std:{n:'标准 2400KV',params:{kv:2400}},
@@ -231,7 +233,7 @@ const PART_GROUPS={
   }},
   battery:{n:'电池包',opts:{
     s4:{n:'4S 1300',params:{voltage:14.8,capacity:1300}},
-    s6:{n:'6S 5000',params:{voltage:16.8,capacity:5000}},
+    s6:{n:'6S 5000',params:{voltage:22.2,capacity:5000}},
     s6p:{n:'6S 10000',params:{voltage:22.2,capacity:10000}},
   }},
   payload:{n:'任务载荷',opts:{
@@ -278,6 +280,12 @@ function massBreakdown(p){
 }
 function band(x,lo,hi){if(x<lo)return x/lo;if(x<=hi)return 1;return Math.max(0,1-(x-hi)/(hi*2));}
 function scoreOf(twr,end,sta,agi){return Math.round(100*(.35*band(twr,2,4.5)+.25*Math.min(1,end/25)+.20*sta/100+.20*agi/100)*10)/10;}
+// 桨盘干涉: 相邻桨中心距(毫米) vs 桨直径, 与 core/physics.py 逐式镜像
+function propClearance(p){
+  const gap=p.n_motors===4 ? p.wheelbase/Math.SQRT2 : p.wheelbase/2/Math.SQRT2*1.05;
+  const dia=p.prop_d*25.4;
+  return {gap_mm:gap,prop_mm:dia,overlap:gap<dia};
+}
 function solve(p){
   const D=p.prop_d*.0254, nRps=p.kv*p.voltage/60*RPM_LOAD, tip=nRps*2*Math.PI*(D/2);
   const ct=.075+(p.prop_pitch-2)*.008, bf={2:.86,3:1,4:1.08}[p.blades];
@@ -291,10 +299,12 @@ function solve(p){
   const stability=Math.max(0,Math.min(100,30+span*32+Math.min(20,(p.wheelbase-150)/22)));
   const agility=Math.max(0,Math.min(100,8+(twr-1)*15+(1-Math.min(1.5,span/3))*25-loading/12));
   const warnings=[];let ok=true;
+  const clr=propClearance(p);
+  if(clr.overlap){ok=false;warnings.push(`桨盘干涉：相邻桨中心距 ${clr.gap_mm.toFixed(0)}mm 小于桨径 ${clr.prop_mm.toFixed(0)}mm，螺旋桨会相撞`);}
   if(twr<1){ok=false;warnings.push('推重比不足 1.0，满油门也无法离地');}
   if(tip>.75*343)warnings.push('桨尖线速度过高，效率骤降且噪声大');
   if(hover>.9)warnings.push('悬停油门超过 90%，无爬升余量');
-  return {ok,warnings,mass:m,tMax,weight,twr,hover,disk,loading,current,endurance,tip,stability,agility,score:ok?scoreOf(twr,endurance,stability,agility):0};
+  return {ok,warnings,mass:m,clearance:clr,tMax,weight,twr,hover,disk,loading,current,endurance,tip,stability,agility,score:ok?scoreOf(twr,endurance,stability,agility):0};
 }
 
 /* ============ 状态 ============ */
@@ -671,6 +681,13 @@ function buildPresets(){
   }
   $('presetDesc').textContent=PRESETS[state.preset]?.desc||'自定义参数：在所选零件基础上微调，未套用任何预设。';
 }
+function syncParamUI(){
+  for(const [key,cfg] of Object.entries(PARAMS)){
+    const el=$('s_'+key);if(!el)continue;
+    el.value=state.params[key];
+    $('v_'+key).textContent=`${state.params[key]} ${cfg.u}`;
+  }
+}
 function buildSliders(){
   $('sliders').innerHTML='';
   for(const [k,cfg] of Object.entries(PARAMS)){
@@ -683,19 +700,18 @@ function buildSliders(){
       let val=parseFloat(e.target.value);
       // 诚实拦截: 整数型参数
       if(k==='n_motors'||k==='blades')val=Math.round(val);
-      state.params[k]=val;state.preset='custom';
-      $('v_'+k).textContent=`${val} ${cfg.u}`;
-      buildPresets();syncPartsUI();recompute();
+      state.params[k]=val;
+      // 轴距 ↔ 支臂长联动: 支臂长恒等于轴距/2, 保证机臂几何与参数一致
+      if(k==='wheelbase')state.params.arm_len=val/2;
+      else if(k==='arm_len'){state.params.wheelbase=val*2;state.params.arm_len=val;}
+      state.preset='custom';
+      syncParamUI();buildPresets();syncPartsUI();recompute();
     };
   }
 }
 function applyPreset(k){
   state.preset=k;state.params={...PRESETS[k].params};
-  for(const [key,cfg] of Object.entries(PARAMS)){
-    $('s_'+key).value=state.params[key];
-    $('v_'+key).textContent=`${state.params[key]} ${cfg.u}`;
-  }
-  buildPresets();syncPartsUI();recompute();
+  syncParamUI();buildPresets();syncPartsUI();recompute();
 }
 
 /* ============ 计算与展示 ============ */
@@ -709,7 +725,7 @@ function recompute(){
   $('vEnd').innerHTML=`${m.endurance.toFixed(1)}<small>min</small>`;
   $('vSta').innerHTML=`${m.stability.toFixed(0)}<small>/100</small>`;
   $('vAgi').innerHTML=`${m.agility.toFixed(0)}<small>/100</small>`;
-  $('vThr').innerHTML=`${(m.tMax/9.81).toFixed(0)}<small>g / ${m.mass.total.toFixed(0)} g</small>`;
+  $('vThr').innerHTML=`${(m.tMax/9.81).toFixed(2)}<small>kgf / ${m.mass.total.toFixed(0)} g</small>`;
   $('vCur').innerHTML=`${m.current.toFixed(1)}<small>A / ${m.loading.toFixed(0)} N/m²</small>`;
   $('vScore').textContent=m.ok?m.score:'—';
   // 舞台 HUD 同步核心指标
@@ -726,11 +742,12 @@ function recompute(){
   const badge=$('statusBadge'),hint=$('flyHint');
   if(m.ok){
     badge.textContent='可起飞';badge.className='badge';
-    hint.className='alert ok';hint.textContent=`推重比 ${m.twr.toFixed(2)} > 1，满油门拉力 ${(m.tMax/9.81).toFixed(0)}g，可以离地。`;
+    hint.className='alert ok';hint.textContent=`推重比 ${m.twr.toFixed(2)} > 1，满油门拉力 ${(m.tMax/9.81).toFixed(2)} kgf（相当于 ${(m.tMax/9.81*1000).toFixed(0)} 克重），起飞重量 ${m.mass.total.toFixed(0)} g，可以离地。`;
     if(m.warnings.length){hint.className='alert warn';hint.textContent=m.warnings.join('；');}
   }else{
     badge.textContent='无法起飞';badge.className='badge off';
-    hint.className='alert bad';hint.textContent=m.warnings.join('；')+'。请减小载荷、加大桨径或提高电压/KV。';
+    const fix=m.clearance.overlap?'请加大轴距或减小桨径':(m.twr<1?'请减小载荷、加大桨径或提高电压/KV':'请调整参数');
+    hint.className='alert bad';hint.textContent=m.warnings.join('；')+'。'+fix+'。';
   }
   // 质量分解条
   const MC=THEMES[THEME].mass;
@@ -1017,8 +1034,23 @@ function loop(ts){
 
 /* ============ 事件绑定与初始化 ============ */
 $('exportJson').onclick=()=>{
-  const data={tool:'UAV Parameter Studio',preset:state.preset,params:state.params,metrics:state.m,
-    parts:state.parts,explode:state.explode,running:state.running};
+  const UNITS={wheelbase:'mm',arm_len:'mm',prop_d:'in',prop_pitch:'in',kv:'rpm/V',voltage:'V',
+    capacity:'mAh',n_motors:'个',payload:'g',blades:'片'};
+  const data={
+    schema:'uav-parameter-studio/design',version:'1.0',exportedAt:new Date().toISOString(),
+    note:'教学级概念设计估算，非 CFD/台架实测；参数与指标均带单位，可直接复核。',
+    preset:state.preset,units:UNITS,params:{...state.params},
+    parts:{...state.parts},
+    metrics:{
+      ok:state.m.ok,warnings:state.m.warnings,
+      totalMass_g:+state.m.mass.total.toFixed(2),maxThrust_kgf:+(state.m.tMax/9.81).toFixed(3),
+      twr:+state.m.twr.toFixed(3),hoverThrottle_pct:+(state.m.hover*100).toFixed(1),
+      endurance_min:+state.m.endurance.toFixed(2),current_A:+state.m.current.toFixed(2),
+      diskLoading_Npm2:+state.m.loading.toFixed(2),tipSpeed_mps:+state.m.tip.toFixed(1),
+      stability:+state.m.stability.toFixed(1),agility:+state.m.agility.toFixed(1),score:state.m.score,
+      clearance:{gap_mm:+state.m.clearance.gap_mm.toFixed(1),prop_mm:+state.m.clearance.prop_mm.toFixed(1),overlap:state.m.clearance.overlap}
+    }
+  };
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
   a.download=`uav-${state.preset}-${Date.now()}.json`;a.click();URL.revokeObjectURL(a.href);

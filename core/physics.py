@@ -28,6 +28,20 @@ def mass_breakdown(p):
     }
 
 
+def prop_clearance(p):
+    """相邻桨盘间隙(毫米)。X 布局四旋翼相邻中心距=轴距/√2;
+    六旋翼电机在半径 (轴距/2)/√2*1.05 的圆上, 相邻中心距=半径。
+    返回 (中心距, 桨直径, 是否干涉)。中心距 < 桨直径即桨盘重叠。
+    """
+    wb = p["wheelbase"]
+    if int(p["n_motors"]) == 4:
+        center_gap = wb / math.sqrt(2)
+    else:
+        center_gap = wb / 2 / math.sqrt(2) * 1.05
+    prop_d_mm = p["prop_d"] * 25.4
+    return center_gap, prop_d_mm, center_gap < prop_d_mm
+
+
 def solve(p):
     """给定参数, 计算全部性能指标。失败不静默: 返回 ok=False 与原因。"""
     D = p["prop_d"] * 0.0254                 # 桨径 -> 米
@@ -64,6 +78,12 @@ def solve(p):
 
     warnings = []
     ok = True
+    gap_mm, prop_mm, overlap = prop_clearance(p)
+    if overlap:
+        ok = False
+        warnings.append(
+            f"桨盘干涉: 相邻桨中心距 {gap_mm:.0f}mm 小于桨径 {prop_mm:.0f}mm, 螺旋桨会相撞"
+        )
     if twr < 1.0:
         ok = False
         warnings.append("推重比不足 1.0, 满油门也无法离地")
@@ -76,6 +96,7 @@ def solve(p):
 
     return {
         "ok": ok, "warnings": warnings, "mass": m,
+        "clearance": {"gap_mm": gap_mm, "prop_mm": prop_mm, "overlap": overlap},
         "t_max": t_max, "weight": weight, "twr": twr,
         "hover_throttle": hover_throttle, "disk": disk, "loading": loading,
         "current": current, "p_elec": p_elec, "endurance": endurance,

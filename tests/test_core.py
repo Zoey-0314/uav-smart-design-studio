@@ -4,7 +4,7 @@ import sys
 sys.path.insert(0, ".")
 
 from core.config import PRESETS, DEFAULT_PARAMS, PARAMS
-from core.physics import solve, mass_breakdown, score_of
+from core.physics import solve, mass_breakdown, score_of, prop_clearance
 from core.parts import PART_GROUPS, apply_variant, infer_parts, validate_catalog
 
 
@@ -49,6 +49,35 @@ class TestPhysics(unittest.TestCase):
     def test_score_range(self):
         self.assertGreaterEqual(score_of(3, 10, 80, 70), 0)
         self.assertLessEqual(score_of(3, 10, 80, 70), 100)
+
+    def test_prop_overlap_rejected(self):
+        """11 寸桨配 220mm 轴距 -> 桨盘干涉, 必须拒绝起飞。"""
+        p = dict(DEFAULT_PARAMS)
+        p["prop_d"] = 11.0
+        gap, dia, overlap = prop_clearance(p)
+        self.assertLess(gap, dia)
+        r = solve(p)
+        self.assertFalse(r["ok"])
+        self.assertTrue(any("桨盘干涉" in w for w in r["warnings"]))
+
+    def test_presets_no_prop_overlap(self):
+        """三个预设都必须桨盘不干涉。"""
+        for name, preset in PRESETS.items():
+            _, _, overlap = prop_clearance(preset["params"])
+            self.assertFalse(overlap, f"{name} 预设桨盘干涉")
+
+    def test_motor_count_only_four_or_six(self):
+        """电机数参数只允许 4/6, 与三维布局一致。"""
+        _, _, lo, hi, step = PARAMS["n_motors"]
+        allowed = list(range(lo, hi + 1, step))
+        self.assertEqual(allowed, [4, 6])
+
+    def test_arm_len_is_half_wheelbase(self):
+        """支臂长默认等于轴距一半, 保证机臂几何一致。"""
+        self.assertAlmostEqual(DEFAULT_PARAMS["arm_len"], DEFAULT_PARAMS["wheelbase"] / 2)
+        for name, preset in PRESETS.items():
+            p = preset["params"]
+            self.assertAlmostEqual(p["arm_len"], p["wheelbase"] / 2, msg=name)
 
 
 class TestPartRecombination(unittest.TestCase):

@@ -9,9 +9,9 @@ PART_GROUPS = {
     "frame": {
         "name": "机架构型",
         "opts": {
-            "plate": {"name": "平板机架", "params": {"wheelbase": 220, "arm_len": 95, "n_motors": 4}},
-            "xframe": {"name": "X型碳架", "params": {"wheelbase": 350, "arm_len": 150, "n_motors": 4}},
-            "hex": {"name": "六臂平台", "params": {"wheelbase": 550, "arm_len": 230, "n_motors": 6}},
+            "plate": {"name": "平板机架", "params": {"wheelbase": 220, "arm_len": 110, "n_motors": 4}},
+            "xframe": {"name": "X型碳架", "params": {"wheelbase": 350, "arm_len": 175, "n_motors": 4}},
+            "hex": {"name": "六臂平台", "params": {"wheelbase": 700, "arm_len": 350, "n_motors": 6}},
         },
     },
     "motor": {
@@ -35,7 +35,7 @@ PART_GROUPS = {
         "name": "电池包",
         "opts": {
             "s4": {"name": "4S 1300", "params": {"voltage": 14.8, "capacity": 1300}},
-            "s6": {"name": "6S 5000", "params": {"voltage": 16.8, "capacity": 5000}},
+            "s6": {"name": "6S 5000", "params": {"voltage": 22.2, "capacity": 5000}},
             "s6p": {"name": "6S 10000", "params": {"voltage": 22.2, "capacity": 10000}},
         },
     },
