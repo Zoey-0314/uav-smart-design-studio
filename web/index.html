@@ -98,6 +98,21 @@ body.hide-ui .hud,body.hide-ui .hint,body.hide-ui .ctrl{display:none}
 .demoCap .txt b{color:var(--accent);font-weight:500}
 body.light .demoCap{background:rgba(255,255,255,.96);border-color:var(--accent);box-shadow:0 3px 14px rgba(20,40,70,.12)}
 body.hide-ui .demoCap{display:none!important}
+/* 方案对比: 左右并排两台机体, 底部浮出指标对照板 */
+.cmpBoard{position:absolute;left:12px;right:12px;bottom:12px;z-index:6;display:none;
+  background:rgba(13,20,32,.95);border:1px solid var(--accent);border-radius:10px;padding:10px 14px;
+  box-shadow:0 6px 24px rgba(0,0,0,.3)}
+body.light .cmpBoard{background:rgba(255,255,255,.97);box-shadow:0 6px 24px rgba(20,40,70,.15)}
+.cmpHead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.cmpHead .t{font-size:13px;font-weight:600;color:var(--accent)}
+.cmpHead .t i{font-style:normal;color:var(--muted);font-weight:400;font-size:11px}
+.cmpRow{display:grid;grid-template-columns:82px 1fr 1fr;align-items:center;gap:10px;padding:3px 0;font-size:11px}
+.cmpRow+.cmpRow{border-top:1px solid var(--line)}
+.cmpRow .lab{color:var(--muted)}
+.cmpCell{display:flex;flex-direction:column;gap:3px;min-width:0}
+.cmpCell .v{font-family:var(--mono);color:var(--fg);white-space:nowrap}
+.cmpCell .bar{height:4px;margin:0}
+body.cmp-mode .ctrl,body.cmp-mode .hud,body.cmp-mode .hint,body.cmp-mode #btnUi{display:none!important}
 </style>
 </head>
 <body>
@@ -168,9 +183,14 @@ body.hide-ui .demoCap{display:none!important}
       <div class="r"><button id="btnPause" class="wide">暂停</button><button id="btnExplode" class="wide acc">爆炸视图</button><button id="btnReset" class="wide">复位充电</button></div>
       <div class="r"><button id="btnRouteStage" class="wide demo">▶ 航线演示</button><button id="btnAxis" class="wide demo">轴组合测试</button></div>
       <div class="r"><button id="btnDemo" class="wide acc">▶ 一键演示（自动讲解全流程）</button></div>
+      <div class="r"><button id="btnCompare" class="wide acc">⚖ 方案对比：竞速 vs 重载</button></div>
       <div class="caption">按住持续操控 · 前后/左右/升降/偏航可任意组合同时按</div>
     </div>
     <button id="btnUi" title="隐藏/显示悬浮面板，完整查看机体（快捷键 H）">隐藏面板</button>
+    <div class="cmpBoard" id="cmpBoard">
+      <div class="cmpHead"><span class="t">方案对比 <i>· 左：竞速穿越机　右：重载平台 · 拖拽旋转 / 滚轮缩放查看</i></span><button id="btnCmpExit">✕ 退出对比</button></div>
+      <div id="cmpRows"></div>
+    </div>
   </div>
 </div>
 
@@ -314,6 +334,8 @@ const keys={},btnHeld={},btnPointers={},axisKeys=new Set();
 let axisTest=null;
 // 一键演示: 串接换型/组合飞行/航线/爆炸的阶段状态机
 const demo={active:false,i:0,t:0};
+// 方案对比: 左右并排两台独立机体, 不改动正在编辑的 state.params
+const compare={active:false,groups:[],props:[]};
 
 /* ============ Three.js 场景 ============ */
 const canvas=$('c');
@@ -368,6 +390,12 @@ function applyTheme(t){
   const btn=$('btnTheme');if(btn)btn.textContent=t==='light'?'🌙 深色':'☀ 浅色';
   // 重建机体(刷新标签底色) + 图例 + 质量条; recompute 内部会调 buildDrone / buildPartUI
   if(typeof recompute==='function'&&state.m){recompute();updateExplodeLegend();}
+  // 对比态: 重建两台对比机以刷新名称标签底色(材质本身共享 MAT_MAP 已自动变色)
+  if(typeof compare!=='undefined'&&compare.active&&typeof buildCompareScene==='function'){
+    buildCompareScene();
+    controls.target.set(0,-2,0);camera.position.set(0,44,150);
+    camera.lookAt(controls.target);controls.update();
+  }
 }
 
 // 无人机整体分组: 位置/姿态作用于它, 螺旋桨各自自转
@@ -428,9 +456,11 @@ function wire(pts,mat,parent,r=.2){
   const m=new THREE.Mesh(new THREE.TubeGeometry(cv,24,r,6,false),mat);parent.add(m);return m;
 }
 // 记录每个零件的原位与爆炸方向; k 是该零件的展开倍率
+// activeEx 指向当前机体的爆炸件收集数组: 主机体=全局 explodeParts, 对比机=局部数组(不污染主机体)
+let activeEx=null;
 function mark(o,part,dir,k=1){
   o.userData={part,home:o.position.clone(),dir:new THREE.Vector3(...dir).normalize(),k};
-  explodeParts.push(o);return o;
+  (activeEx||explodeParts).push(o);return o;
 }
 function makeLabel(text,color,x,y,z,dir,k=1.3){
   const c=document.createElement('canvas');c.width=256;c.height=72;
@@ -460,17 +490,18 @@ function applyExplode(){
 }
 
 function groupAt(x,y,z,parent){const g=new THREE.Group();g.position.set(x,y,z);parent.add(g);return g;}
-function buildDrone(){
-  clearGroup(body);propMeshes=[];explodeParts=[];
-  const p=state.params, S=1/10;              // mm -> 场景单位(1单位=10mm)
+function buildDroneInto(p,parts,target,opts={}){
+  const cmp=!!opts.compare, S=1/10;   // cmp=true: 对比展示机, 不污染主机体动画/爆炸/相机
+  if(!cmp){propMeshes=[];explodeParts=[];}
+  activeEx = cmp ? [] : explodeParts;              // mm -> 场景单位(1单位=10mm)
   const wb=p.wheelbase*S, arm=p.arm_len*S, R=wb/2/Math.SQRT2; // X 型布局, 电机在四角
   const propR=p.prop_d*25.4/2*S;             // 桨半径(场景单位)
-  const frame=state.parts.frame||'plate', motor=state.parts.motor||'std';
-  const batt=state.parts.battery||'s4', load=state.parts.payload||'none';
+  const frame=parts.frame||'plate', motor=parts.motor||'std';
+  const batt=parts.battery||'s4', load=parts.payload||'none';
 
   // ① 流线型机身外壳: 圆角主壳 + 舱盖 + 机头整流罩 + 航灯
   const BL=arm*1.62, BW=arm*.96;
-  const shellG=groupAt(0,.2,0,body);
+  const shellG=groupAt(0,.2,0,target);
   rbox(BL,2.4,BW,1.1,matShell,0,0,0,shellG);
   rbox(BL*.8,1.0,BW*.76,.45,matFrame2,0,1.55,0,shellG);
   sphere(BW*.3,1.25,BW*.4,matShell,BL*.47,.1,0,shellG);
@@ -479,7 +510,7 @@ function buildDrone(){
   mark(shellG,'shell',[0,1,0],.8);
 
   // ② 机架底板: 平板 / X 型 / 六边形
-  const frameG=groupAt(0,-.6,0,body);
+  const frameG=groupAt(0,-.6,0,target);
   if(frame==='hex'){
     cyl(arm*.95,1.6,matFrame,0,0,0,frameG,6);
     rbox(arm*.8,1.2,arm*.8,.3,matFrame2,0,.8,0,frameG);
@@ -495,7 +526,7 @@ function buildDrone(){
 
   // ③ 电池: 容量越大电池盒越大, 大电池叠两层
   const bx=arm*(batt==='s6p'?1.0:.78), stacks=batt==='s6p'?2:1;
-  const batG=groupAt(0,-2.8,0,body);
+  const batG=groupAt(0,-2.8,0,target);
   for(let s=0;s<stacks;s++){
     rbox(bx,2.2,arm*.62,.4,matBattery,0,-s*2.6,0,batG);
     box(bx*.5,.28,arm*.64,matLED,0,-s*2.6,0,batG);        // 电量指示条
@@ -503,7 +534,7 @@ function buildDrone(){
   mark(batG,'battery',[0,-1,0],1.1);
 
   // ④ 电子设备: 飞控板 + IMU + GPS
-  const elecG=groupAt(0,1.0,0,body);
+  const elecG=groupAt(0,1.0,0,target);
   rbox(arm*.46,.35,arm*.42,.12,matPCB,0,0,0,elecG);
   box(arm*.15,.25,arm*.15,matChip,0,.3,0,elecG);          // 主控芯片
   box(arm*.09,.2,arm*.09,matChip,arm*.15,.28,arm*.1,elecG); // IMU 陀螺仪
@@ -516,29 +547,29 @@ function buildDrone(){
   else{for(let i=0;i<6;i++){const a=Math.PI*2*i/6;positions.push([Math.cos(a)*R*1.05,Math.sin(a)*R*1.05]);}}
   positions.forEach(([x,z])=>{
     const len=Math.hypot(x,z);
-    const armG=groupAt(x/2,-.1,z/2,body);
+    const armG=groupAt(x/2,-.1,z/2,target);
     const ag=new THREE.CylinderGeometry(.75,1.5,len,12);ag.rotateZ(Math.PI/2);
     const am=new THREE.Mesh(ag,matFrame2);am.castShadow=true;armG.add(am);
     armG.rotation.y=-Math.atan2(z,x);mark(armG,'frame',[x,0,z],.55);
 
     const mr=propR*(motor==='power'?.19:motor==='heavy'?.20:.16);
     const mh=motor==='power'?4.2:motor==='heavy'?4.6:motor==='cruise'?2.8:3.2;
-    const motG=groupAt(x,1.6,z,body);
+    const motG=groupAt(x,1.6,z,target);
     cyl(mr,mh,matMotor,0,0,0,motG);
     for(let k=0;k<3;k++)torus(mr*1.02,.11,matMotorDark,0,-mh/2+.5+k*(mh-1)/2,0,motG); // 散热环
     cyl(mr*.55,mh*.75,matMotorDark,0,.1,0,motG);                                          // 定子
     cyl(.34,4.0,matMotorDark,0,2.0,0,motG,12);                                             // 电机输出轴: 顶到桨毂 (世界 y=5.6)
     mark(motG,'motor',[x,.35,z],.85);
 
-    const bearG=groupAt(x,3.3,z,body);
+    const bearG=groupAt(x,3.3,z,target);
     const br=torus(mr*.52,.45,matBearing,0,0,0,bearG);br.rotation.x=Math.PI/2;
     mark(bearG,'bearing',[x,1,z],1.5);
 
-    const screwG=groupAt(x,3.5,z,body);
+    const screwG=groupAt(x,3.5,z,target);
     for(let k=0;k<4;k++){const a=k*Math.PI/2+Math.PI/4;screwAt(.5,.6,matScrew,Math.cos(a)*mr*.8,0,Math.sin(a)*mr*.8,screwG);}
     mark(screwG,'screw',[x,1.2,z],1.7);
 
-    const escG=groupAt(x*.72,.2,z*.72,body);
+    const escG=groupAt(x*.72,.2,z*.72,target);
     rbox(1.4,.5,1,.14,matChip,0,0,0,escG);
     wire([[0,0,0],[x*.12,1.2,z*.12],[x*.06,1.8,z*.06]],matWire,escG,.14);
     mark(escG,'esc',[x*.6,-.3,z*.6],1.4);
@@ -550,11 +581,11 @@ function buildDrone(){
     cyl(propR*.13,.9,matHub,0,.2,0,blades,16);
     cyl(propR*.13,.12,matMotorDark,0,.66,0,blades,16);      // 毂上压盖
     cyl(.34,.5,matScrew,0,.92,0,blades,12);                 // 锁紧螺帽
-    body.add(blades);propMeshes.push(blades);mark(blades,'prop',[x,1,z],1.1);
+    target.add(blades);if(!cmp)propMeshes.push(blades);else if(opts.props)opts.props.push(blades);mark(blades,'prop',[x,1,z],1.1);
   });
 
   // ⑥ 起落架: 两条弯腿 + 橡胶脚垫
-  const lgG=groupAt(0,-4.2,0,body);
+  const lgG=groupAt(0,-4.2,0,target);
   for(const s of [-1,1]){
     const l=cyl(.24,4.2,matFrame2,s*arm*.35,-.4,0,lgG);l.rotation.z=s*.18;
     cyl(.65,.5,matChip,s*arm*.42,-2.4,0,lgG);
@@ -563,7 +594,7 @@ function buildDrone(){
 
   // ⑦ 任务载荷: 云台相机(球+镜头+减震球) / 货运舱
   if(load==='cam'){
-    const camG=groupAt(0,-5.4,0,body);
+    const camG=groupAt(0,-5.4,0,target);
     sphere(arm*.22,arm*.2,arm*.22,matShell,0,0,0,camG);
     const lens=cyl(arm*.1,arm*.16,matGlass,0,0,arm*.2,camG);lens.rotation.x=Math.PI/2;
     torus(arm*.12,.1,matMotor,0,0,arm*.27,camG);
@@ -571,26 +602,30 @@ function buildDrone(){
     mark(camG,'payload',[0,-1,0],1.4);
   }else if(load==='cargo'){
     const s=Math.min(arm*.6,4+p.payload/300);
-    const cg=groupAt(0,-5.6,0,body);
+    const cg=groupAt(0,-5.6,0,target);
     rbox(s,s*.7,s,.3,matPayload,0,0,0,cg);
     for(const sx of [-1,1])box(s*1.05,.5,.6,matHub,sx*s*.3,0,0,cg);
     mark(cg,'payload',[0,-1,0],1.6);
   }
 
-  // 爆炸标签: 只在展开时显示, 沿不同高度与方位错开避免重叠
-  makeLabel('机身壳',PART_COLORS.shell,-arm*1.6,5,0,[0,1,0],.8);
-  makeLabel('机架',PART_COLORS.frame,arm*1.5,-2,-arm*.5,[0,-1,-.4],.6);
-  makeLabel('电池',PART_COLORS.battery,0,-8,arm*.6,[0,-1,1],1.5);
-  makeLabel('飞控/IMU',PART_COLORS.electronics,0,7,-arm*.4,[0,1,-.3],1.5);
-  makeLabel('电机',PART_COLORS.motor,-R-5,4,R+5,[-1,.2,1],1.3);
-  makeLabel('轴承',PART_COLORS.bearing,R+5,3,-R-5,[1,.2,-1],1.5);
-  makeLabel('螺丝',PART_COLORS.screw,R+7,-3,R+4,[1,-.4,1],1.7);
-  makeLabel('电调',PART_COLORS.esc,-R*.7,0,R*.9,[-1,-.2,1],1.2);
-  makeLabel('螺旋桨',PART_COLORS.prop,R+5,12,R+5,[1,1,1],1.6);
-  makeLabel('起落架',PART_COLORS.landing,0,-10,-arm*.9,[0,-1,-1],1.5);
-  if(load!=='none')  makeLabel('载荷',PART_COLORS.payload,0,-12,arm*.7,[0,-1,1],1.8);
-  adaptViewToSize();applyExplode();
+  if(!cmp){
+    // 爆炸标签: 只在展开时显示, 沿不同高度与方位错开避免重叠
+    makeLabel('机身壳',PART_COLORS.shell,-arm*1.6,5,0,[0,1,0],.8);
+    makeLabel('机架',PART_COLORS.frame,arm*1.5,-2,-arm*.5,[0,-1,-.4],.6);
+    makeLabel('电池',PART_COLORS.battery,0,-8,arm*.6,[0,-1,1],1.5);
+    makeLabel('飞控/IMU',PART_COLORS.electronics,0,7,-arm*.4,[0,1,-.3],1.5);
+    makeLabel('电机',PART_COLORS.motor,-R-5,4,R+5,[-1,.2,1],1.3);
+    makeLabel('轴承',PART_COLORS.bearing,R+5,3,-R-5,[1,.2,-1],1.5);
+    makeLabel('螺丝',PART_COLORS.screw,R+7,-3,R+4,[1,-.4,1],1.7);
+    makeLabel('电调',PART_COLORS.esc,-R*.7,0,R*.9,[-1,-.2,1],1.2);
+    makeLabel('螺旋桨',PART_COLORS.prop,R+5,12,R+5,[1,1,1],1.6);
+    makeLabel('起落架',PART_COLORS.landing,0,-10,-arm*.9,[0,-1,-1],1.5);
+    if(load!=='none')  makeLabel('载荷',PART_COLORS.payload,0,-12,arm*.7,[0,-1,1],1.8);
+  }
+  if(!cmp){adaptViewToSize();applyExplode();}
 }
+// 主视图薄包装: 行为与改造前完全一致
+function buildDrone(){buildDroneInto(state.params,state.parts,body);}
 
 // 机体尺度: 相机按它的变化比例调整距离, 保持构图恒定
 function modelSpan(){return Math.max(48,state.params.wheelbase*.24+state.params.prop_d*4.5);}
@@ -934,6 +969,106 @@ function stepDemo(dt){
   }
 }
 
+/* ============ 方案对比: 竞速 vs 重载 ============ */
+// 从参数对象推断零件选择(与 inferParts 同构, 但输入任意 params, 不改 state)
+function inferPartsOf(params){
+  const out={};
+  for(const [g,cfg] of Object.entries(PART_GROUPS)){
+    out[g]=Object.keys(cfg.opts).find(k=>Object.entries(cfg.opts[k].params)
+      .every(([key,val])=>sameNum(params[key],val)))||null;
+  }
+  return out;
+}
+// 机体上方悬浮的名称标签(挂在各自对比 group 上, 不进入 mark/explodeParts)
+function cmpTag(text,color,x,y,z){
+  const c=document.createElement('canvas');c.width=320;c.height=80;
+  const g=c.getContext('2d');
+  const css='#'+(color>>>0).toString(16).padStart(6,'0'); // 数字色值 -> CSS 字符串
+  g.fillStyle=THEMES[THEME].labelBg;g.fillRect(0,0,320,80);
+  g.strokeStyle=css;g.lineWidth=4;g.strokeRect(3,3,314,74);
+  g.font='bold 36px "Microsoft Yahei",sans-serif';g.fillStyle=css;
+  g.textAlign='center';g.textBaseline='middle';g.fillText(text,160,42);
+  const tex=new THREE.CanvasTexture(c);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+  sp.scale.set(16,4,1);sp.position.set(x,y,z);return sp;
+}
+// 指标对照行: [名称, 竞速值, 重载值, 竞速归一化, 重载归一化]
+function cmpMetricRows(a,b){
+  const f=(x,d=1)=>Number(x).toFixed(d);
+  const rows=[
+    ['起飞重量',`${f(a.mass.total,0)} g`,`${f(b.mass.total,0)} g`,a.mass.total,b.mass.total,false],
+    ['推重比',`${f(a.twr,2)}×`,`${f(b.twr,2)}×`,a.twr,b.twr,false],
+    ['悬停续航',`${f(a.endurance,1)} min`,`${f(b.endurance,1)} min`,a.endurance,b.endurance,false],
+    ['悬停电流',`${f(a.current,1)} A`,`${f(b.current,1)} A`,a.current,b.current,true],
+    ['最大拉力',`${f(a.tMax/9.81,2)} kgf`,`${f(b.tMax/9.81,2)} kgf`,a.tMax,b.tMax,false],
+    ['稳定性',`${f(a.stability,0)} /100`,`${f(b.stability,0)} /100`,a.stability,b.stability,false],
+    ['机动性',`${f(a.agility,0)} /100`,`${f(b.agility,0)} /100`,a.agility,b.agility,false],
+    ['综合评分',`${f(a.score,1)} /100`,`${f(b.score,1)} /100`,a.score,b.score,false],
+  ];
+  return rows.map(r=>{
+    const [lab,va,vb,ra,rb,lowerBetter]=r;
+    const mx=Math.max(ra,rb,1e-6);
+    const wa=Math.max(4,ra/mx*100),wb=Math.max(4,rb/mx*100);
+    // 更优一侧用绿色条, 另一侧用强调色; lowerBetter 表示数值低更好
+    const aWin=lowerBetter?ra<rb:ra>rb, bWin=lowerBetter?rb<ra:rb>ra;
+    const ca=aWin?'var(--ok)':'var(--accent)', cb=bWin?'var(--ok)':'var(--warn)';
+    return `<div class="cmpRow"><span class="lab">${lab}</span>`+
+      `<div class="cmpCell"><span class="v">${va}</span><div class="bar"><i style="width:${wa}%;background:${ca}"></i></div></div>`+
+      `<div class="cmpCell"><span class="v">${vb}</span><div class="bar"><i style="width:${wb}%;background:${cb}"></i></div></div></div>`;
+  }).join('');
+}
+function buildCompareScene(){
+  clearCompareScene();
+  const specs=[{key:'racer',x:-1},{key:'cargo',x:1}];
+  const gap=48;   // 两台机中心间距(场景单位)
+  specs.forEach((s,i)=>{
+    const pre=PRESETS[s.key], g=new THREE.Group(), props=[];
+    buildDroneInto(pre.params,inferPartsOf(pre.params),g,{compare:true,props});
+    // 两台机用相同缩放, 真实尺寸差异仍可从指标表读出
+    g.scale.setScalar(1.0);
+    g.position.set(s.x*gap,8,0);
+    g.add(cmpTag(pre.name, i===0?THEMES[THEME].mats.prop:THEMES[THEME].mats.payload, 0, 15, 0));
+    scene.add(g);
+    compare.groups.push(g);compare.props.push(...props);
+  });
+}
+function clearCompareScene(){
+  compare.groups.forEach(g=>{clearGroup(g);scene.remove(g);});
+  compare.groups=[];compare.props=[];
+}
+function renderCompareBoard(){
+  const a=solve(PRESETS.racer.params), b=solve(PRESETS.cargo.params);
+  $('cmpRows').innerHTML=cmpMetricRows(a,b);
+}
+function enterCompare(){
+  if(compare.active)return;
+  stopDemo();stopRoute();axisTest=null;axisKeys.clear();$('btnAxis').classList.remove('on');$('axisRow').style.display='none';
+  compare.active=true;
+  document.body.classList.add('cmp-mode');
+  drone.visible=false;                       // 隐藏单机体, 让出舞台
+  buildCompareScene();renderCompareBoard();
+  controls.target.set(0,-2,0);
+  camera.position.set(0,44,150);camera.lookAt(controls.target);controls.update();
+  $('cmpBoard').style.display='block';
+  $('btnCompare').classList.add('on');$('btnCompare').textContent='✕ 退出对比';
+  const h=$('flyHint');h.className='alert ok';h.textContent='方案对比：左右两台机用两套预设参数独立重建，当前编辑参数未被改动。拖动旋转、滚轮缩放可查看细节。';
+}
+function exitCompare(){
+  if(!compare.active)return;
+  compare.active=false;
+  document.body.classList.remove('cmp-mode');
+  clearCompareScene();
+  drone.visible=true;
+  $('cmpBoard').style.display='none';
+  $('btnCompare').classList.remove('on');$('btnCompare').textContent='⚖ 方案对比：竞速 vs 重载';
+  fitView();
+}
+function toggleCompare(){compare.active?exitCompare():enterCompare();}
+function spinCompareProps(dt){
+  if(!compare.active)return;
+  compare.props.forEach((pg,i)=>pg.rotation.y+=dt*(10+i%2*6));
+}
+
 /* ============ 空间航线演示 ============ */
 // 航点: 场景单位(1单位=10mm), 起飞→前飞→爬升→转弯→盘旋→下降→返航→悬停
 const ROUTE_PTS=[
@@ -1016,7 +1151,7 @@ function stopRoute(){
   fitView();
 }
 function toggleRoute(){state.route.active&&state.route.playing?pauseRoute():startRoute();}
-function takeOver(){if(demo.active)stopDemo();if(state.route.active)stopRoute();}
+function takeOver(){if(compare.active)exitCompare();if(demo.active)stopDemo();if(state.route.active)stopRoute();}
 
 /* ============ 主循环 ============ */
 function resize(){
@@ -1029,7 +1164,7 @@ let last=0;
 function loop(ts){
   requestAnimationFrame(loop);resize();
   const dt=Math.min(.05,(ts-last)/1000||0);last=ts;
-  stepDemo(dt);stepFlight(dt);controls.update();renderer.render(scene,camera);
+  stepDemo(dt);stepFlight(dt);spinCompareProps(dt);controls.update();renderer.render(scene,camera);
 }
 
 /* ============ 事件绑定与初始化 ============ */
@@ -1057,6 +1192,8 @@ $('exportJson').onclick=()=>{
 };
 $('resetView').onclick=()=>fitView();
 $('btnDemo').onclick=startDemo;
+$('btnCompare').onclick=toggleCompare;
+$('btnCmpExit').onclick=exitCompare;
 $('btnReset').onclick=()=>{stopDemo();stopRoute();axisTest=null;axisKeys.clear();$('btnAxis').classList.remove('on');resetFlight();};
 $('btnPause').onclick=()=>{state.running=!state.running;syncPauseUI();};
 $('btnExplode').onclick=()=>{
