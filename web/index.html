@@ -492,7 +492,9 @@ function applyExplode(){
 function groupAt(x,y,z,parent){const g=new THREE.Group();g.position.set(x,y,z);parent.add(g);return g;}
 function buildDroneInto(p,parts,target,opts={}){
   const cmp=!!opts.compare, S=1/10;   // cmp=true: 对比展示机, 不污染主机体动画/爆炸/相机
-  if(!cmp){propMeshes=[];explodeParts=[];}
+  // 重建前先清空旧机体: 否则每次调参都会把整机(含桨叶)再叠一遍,
+  // 旧桨叶停在当时的转角、新桨叶从 0° 开始, 看上去就像 3 片变 6 片。
+  if(!cmp){clearGroup(target);propMeshes=[];explodeParts=[];}
   activeEx = cmp ? [] : explodeParts;              // mm -> 场景单位(1单位=10mm)
   const wb=p.wheelbase*S, arm=p.arm_len*S, R=wb/2/Math.SQRT2; // X 型布局, 电机在四角
   const propR=p.prop_d*25.4/2*S;             // 桨半径(场景单位)
