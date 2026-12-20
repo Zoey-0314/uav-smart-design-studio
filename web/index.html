@@ -174,7 +174,7 @@ body.cmp-mode .ctrl,body.cmp-mode .hud,body.cmp-mode .hint,body.cmp-mode #btnUi{
       <div class="row" id="routeHud" style="display:none;color:var(--accent)">▶ 航线演示 <b id="routePct">0</b>% · <span id="routeLeg">起飞</span></div>
       <div class="row" id="axisRow" style="display:none;color:var(--warn)">组合 <b id="axisText">–</b></div>
     </div>
-    <div class="hint">拖拽旋转 · 滚轮缩放 · <span class="kbd">WASD</span> 前后左右 · <span class="kbd">Q/E</span> 偏航 · <span class="kbd">空格/Shift</span> 升降 · 任意组合同时按</div>
+    <div class="hint">拖机体=移动位置 · 拖空白=转视角 · 滚轮缩放 · <span class="kbd">WASD</span> 前后左右 · <span class="kbd">Q/E</span> 偏航 · <span class="kbd">空格/Shift</span> 升降 · 任意组合同时按</div>
     <div class="demoCap" id="demoCap"><span class="n" id="demoN">1/6</span><span class="txt" id="demoTxt">准备演示…</span></div>
     <div class="ctrl">
       <div class="r"><button id="btnF">↑前</button></div>
@@ -824,8 +824,62 @@ addEventListener('blur',()=>{
   document.querySelectorAll('.ctrl button.on').forEach(b=>b.classList.remove('on'));
 });
 
+/* ============ 鼠标拖动机体 ============
+   命中机体: 冻结飞行物理, 用一个过机体、朝向相机的拖拽平面把屏幕位移映射到世界坐标;
+   命中外: 不拦截, 交给 OrbitControls 旋转视角。对比/演示态下不拾取, 保持原有操作。 */
+const drag={active:false,pointerId:null,plane:new THREE.Plane(),grab:new THREE.Vector3(),n:new THREE.Vector3(),hit:new THREE.Vector3()};
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
+function setNDC(e){const r=canvas.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height*2-1));}
+function pickBody(e){
+  setNDC(e);ray.setFromCamera(ndc,camera);
+  return ray.intersectObject(body,true).length>0;
+}
+// 捕获阶段先于 OrbitControls 的冒泡监听, 命中机体时抢下这次按下
+canvas.addEventListener('pointerdown',e=>{
+  if(e.button!==0||compare.active||state.route.active)return;
+  if(!pickBody(e))return;                       // 空白处: 放行给相机旋转
+  e.stopImmediatePropagation();                 // 同元素上抢下事件, 阻止 OrbitControls 起转
+  takeOver();                                   // 中断演示/轴测试
+  drag.active=true;drag.pointerId=e.pointerId;
+  controls.enabled=false;canvas.style.cursor='grabbing';
+  camera.getWorldDirection(drag.n);
+  drag.plane.setFromNormalAndCoplanarPoint(drag.n,new THREE.Vector3(fly.x,fly.y,fly.z));
+  ray.ray.intersectPlane(drag.plane,drag.hit);
+  drag.grab.set(fly.x,fly.y,fly.z).sub(drag.hit);  // 抓取偏移: 机体不瞬移到光标中心
+  fly.vx=fly.vy=fly.vz=0;
+  try{canvas.setPointerCapture(e.pointerId);}catch(_){}
+},true);
+canvas.addEventListener('pointermove',e=>{
+  if(!drag.active)return;
+  setNDC(e);ray.setFromCamera(ndc,camera);
+  if(ray.ray.intersectPlane(drag.plane,drag.hit)){
+    fly.x=Math.max(-140,Math.min(140,drag.hit.x+drag.grab.x));
+    fly.y=Math.max(.6,Math.min(160,drag.hit.y+drag.grab.y));
+    fly.z=Math.max(-140,Math.min(140,drag.hit.z+drag.grab.z));
+    fly.vx=fly.vy=fly.vz=0;
+    // 拖拽即时反馈: 不等下一帧
+    drone.position.set(fly.x,fly.y,fly.z);
+    $('hAlt').textContent=(fly.y/10).toFixed(1);
+  }
+});
+function endDrag(e){
+  if(!drag.active)return;
+  drag.active=false;controls.enabled=true;canvas.style.cursor='';
+  try{canvas.releasePointerCapture(e.pointerId);}catch(_){}
+  drag.pointerId=null;
+}
+canvas.addEventListener('pointerup',endDrag);
+canvas.addEventListener('pointercancel',endDrag);
+addEventListener('blur',()=>{if(drag.active)endDrag({pointerId:drag.pointerId});});
+
 function stepFlight(dt){
   const m=state.m;if(!m||!state.running)return;
+  if(drag.active){
+    // 拖拽中: 跳过物理积分(否则会被重力/油门覆盖位置), 只保留桨叶转动
+    drone.position.set(fly.x,fly.y,fly.z);
+    propMeshes.forEach((pg,i)=>pg.rotation.y+=dt*(12+fly.thr*38)*(i%2?1:-1));
+    return;
+  }
   const S=1/10;
   if(state.route.active&&state.route.playing){
     stepRoute(dt);
