@@ -6,6 +6,7 @@ sys.path.insert(0, ".")
 from core.config import PRESETS, DEFAULT_PARAMS, PARAMS
 from core.physics import solve, mass_breakdown, score_of, prop_clearance
 from core.parts import PART_GROUPS, apply_variant, infer_parts, validate_catalog
+from core.designer import design, parse_needs, normalize, repair
 
 
 class TestPhysics(unittest.TestCase):
@@ -104,6 +105,56 @@ class TestPartRecombination(unittest.TestCase):
         light = apply_variant(DEFAULT_PARAMS, "prop", "tri")
         heavy = apply_variant(DEFAULT_PARAMS, "prop", "quad")
         self.assertGreater(solve(heavy)["t_max"], solve(light)["t_max"])
+
+
+class TestDesigner(unittest.TestCase):
+
+    def test_needs_recognized(self):
+        goals = [g for g, _, _ in parse_needs("轻量化，以飞行拍摄功能为主")]
+        self.assertIn("light", goals)
+        self.assertIn("camera", goals)
+
+    def test_emphasis_boost(self):
+        plain = dict((g, w) for g, w, _ in parse_needs("航拍和竞速"))
+        focus = dict((g, w) for g, w, _ in parse_needs("航拍为主，也要竞速"))
+        self.assertGreater(focus["camera"], plain["camera"])
+
+    def test_negation_skipped(self):
+        self.assertEqual([g for g, _, _ in parse_needs("不需要载重，只要轻量化")], ["light"])
+
+    def test_light_camera_combo(self):
+        r = design("轻量化，以飞行拍摄功能为主")
+        self.assertTrue(r["flyable"], r["metrics"]["warnings"])
+        self.assertGreater(r["params"]["payload"], 0)   # 拍摄需要带相机
+        self.assertLess(r["params"]["capacity"], 5000)  # 轻量化压电池
+
+    def test_all_goals_produce_flyable_designs(self):
+        texts = ["轻量化", "航拍拍摄", "长续航", "载重1kg运输", "竞速穿越",
+                 "稳定抗风", "低成本便宜", "静音低噪", "随便什么都可以",
+                 "稳定抗风还要能拍视频", "安静但也要载重500g"]
+        for t in texts:
+            with self.subTest(text=t):
+                r = design(t)
+                self.assertTrue(r["flyable"], (t, r["metrics"]["warnings"], r["params"]))
+                self.assertTrue(0 <= r["metrics"]["score"] <= 100)
+                self.assertTrue(r["summary"] and r["tactics"] and r["pros"] and r["cons"])
+
+    def test_numeric_override_payload(self):
+        r = design("我要载重1kg运输货物")
+        self.assertEqual(r["params"]["payload"], 1000)
+        self.assertEqual(r["params"]["n_motors"], 6)
+
+    def test_conflict_is_explained(self):
+        r = design("又要轻量化又要重载运输")
+        self.assertTrue(any("冲突" in c for c in r["cons"]))
+
+    def test_repair_enforces_invariants(self):
+        p = repair(dict(wheelbase=150, arm_len=75, prop_d=11, n_motors=4,
+                        prop_pitch=4, kv=2600, voltage=25.2, capacity=12000,
+                        payload=2000, blades=4))
+        self.assertEqual(p["arm_len"], p["wheelbase"] / 2)
+        self.assertIn(p["n_motors"], (4, 6))
+        self.assertTrue(solve(p)["ok"])
 
 
 if __name__ == "__main__":

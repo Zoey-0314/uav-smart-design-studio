@@ -21,7 +21,8 @@
 3. `core/config.py` —— 参数注册表、预设、物理常量
 4. `core/physics.py` —— 物理与评分公式（前端逐式镜像的源头）
 5. `core/parts.py` —— 零件目录（前端同构）
-6. `tests/test_core.py` —— 12 项单元测试，是最客观的验收标尺
+6. `core/designer.py` —— 自主调控（需求→参数→可飞修复→中文说明，前端同构）
+7. `tests/test_core.py` —— 24 项单元测试，是最客观的验收标尺
 
 ---
 

@@ -113,6 +113,22 @@ body.light .cmpBoard{background:rgba(255,255,255,.97);box-shadow:0 6px 24px rgba
 .cmpCell .v{font-family:var(--mono);color:var(--fg);white-space:nowrap}
 .cmpCell .bar{height:4px;margin:0}
 body.cmp-mode .ctrl,body.cmp-mode .hud,body.cmp-mode .hint,body.cmp-mode #btnUi{display:none!important}
+/* 自主调控设计: 方案说明卡 */
+#designResult .dsCard{background:var(--card2);border:1px solid var(--accent);border-radius:8px;padding:10px;margin-top:8px}
+#designResult .dsTitle{font-size:13px;font-weight:600;color:var(--accent);margin-bottom:4px}
+#designResult .dsGoals{font-size:10px;color:var(--muted);margin-bottom:7px}
+#designResult .dsSec{font-size:11px;line-height:1.65;margin-top:7px}
+#designResult .dsSec b{color:var(--fg);font-weight:600}
+#designResult .dsSec.ok{color:var(--ok)}#designResult .dsSec.bad{color:var(--danger)}
+#designResult ul{margin:3px 0 0;padding-left:16px}
+#designResult li{font-size:11px;line-height:1.6;color:var(--muted)}
+#designResult .dsMetrics{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:8px}
+#designResult .dsMetrics div{background:var(--card);border:1px solid var(--line);border-radius:5px;padding:5px;text-align:center}
+#designResult .dsMetrics span{display:block;font-size:10px;color:var(--muted)}
+#designResult .dsMetrics b{font-family:var(--mono);font-size:12px;color:var(--accent);font-weight:500}
+#designResult .dsTable{width:100%;border-collapse:collapse;margin-top:6px;font-size:10px}
+#designResult .dsTable td,#designResult .dsTable th{border-bottom:1px solid var(--line);padding:3px 4px;text-align:left;color:var(--muted)}
+#designResult .dsTable td:last-child{font-family:var(--mono);color:var(--fg)}
 </style>
 </head>
 <body>
@@ -158,7 +174,22 @@ body.cmp-mode .ctrl,body.cmp-mode .hud,body.cmp-mode .hint,body.cmp-mode #btnUi{
       <span class="val" id="routeVal" style="font-family:var(--mono);font-size:11px;color:var(--accent)">0%</span></div>
     <div class="legend" id="routeDesc"></div>
 
-    <h2>⑧ 导出</h2>
+    <h2>⑧ 自主调控设计 <span class="badge off" id="designBadge">未生成</span></h2>
+    <div class="legend">用一句话描述需求，系统按意图融合参数、自动修复到可飞，并生成 3D 模型与中文说明（优缺点逐条列出）。</div>
+    <textarea id="reqText" rows="2" placeholder="例：轻量化，以飞行拍摄功能为主" style="width:100%;margin:8px 0;padding:8px;border-radius:6px;border:1px solid var(--line);background:var(--card2);color:var(--fg);font-family:inherit;font-size:12px;resize:vertical"></textarea>
+    <div class="seg" id="reqExamples">
+      <button data-q="轻量化，以飞行拍摄功能为主">轻量航拍</button>
+      <button data-q="长续航巡航">长续航</button>
+      <button data-q="载重1kg运输货物">载重运输</button>
+      <button data-q="竞速穿越，机动灵敏">竞速机动</button>
+      <button data-q="稳定抗风">稳定抗风</button>
+      <button data-q="低成本入门">低成本</button>
+      <button data-q="静音低噪">低噪</button>
+    </div>
+    <div class="seg" style="margin-top:8px"><button id="btnDesign" class="acc">✦ 生成方案并应用</button><button id="btnDesignUndo">撤销回到原参数</button></div>
+    <div id="designResult" style="margin-top:10px"></div>
+
+    <h2>⑨ 导出</h2>
     <div class="seg"><button id="exportJson">导出方案 JSON</button><button id="resetView">重置视角</button></div>
   </div>
 
@@ -195,7 +226,7 @@ body.cmp-mode .ctrl,body.cmp-mode .hud,body.cmp-mode .hint,body.cmp-mode #btnUi{
 </div>
 
 <div class="panel" style="margin:0 12px 12px">
-  <h2 style="margin-top:0">⑨ 性能指标（参数 → 表现，实时更新）</h2>
+  <h2 style="margin-top:0">⑩ 性能指标（参数 → 表现，实时更新）</h2>
   <div class="metrics">
     <div class="metric" id="mTwr"><div class="lab">推重比 T/W</div><div class="val" id="vTwr">–</div><div class="bar"><i id="bTwr"></i></div></div>
     <div class="metric" id="mEnd"><div class="lab">悬停续航</div><div class="val" id="vEnd">–</div><div class="bar"><i id="bEnd"></i></div></div>
@@ -327,8 +358,144 @@ function solve(p){
   return {ok,warnings,mass:m,clearance:clr,tMax,weight,twr,hover,disk,loading,current,endurance,tip,stability,agility,score:ok?scoreOf(twr,endurance,stability,agility):0};
 }
 
+/* ============ 自主调控设计（与 core/designer.py 逐式镜像） ============ */
+// 设计目标库: 关键词 -> 目标参数 + 说明模板。多条需求按命中权重融合。
+const BALANCED={wheelbase:320,arm_len:160,prop_d:7.0,prop_pitch:4.2,kv:1300,voltage:18.5,capacity:4000,n_motors:4,payload:100,blades:3};
+const DESIGN_GOALS={
+  balanced:{name:'均衡通用',keywords:[],target:{...BALANCED},
+    tactics:['未识别到明确目标，采用均衡基线参数'],pros:['各项指标折中，没有明显短板'],cons:['没有针对特定任务优化，专业场景表现一般']},
+  light:{name:'轻量化',keywords:['轻量化','轻量','轻便','便携','超轻','极轻','迷你','小巧','light','mini'],
+    target:{wheelbase:200,arm_len:100,prop_d:4.5,prop_pitch:3.8,kv:1800,voltage:14.8,capacity:1300,n_motors:4,payload:0,blades:2},
+    tactics:['缩小轴距与桨径，机架和桨的重量同步下降','改用小容量 4S 电池，去掉多余载荷','双叶桨减少一片叶的重量'],
+    pros:['起飞重量最低，携带和收纳方便','小桨惯性小，启停响应快'],cons:['电池小，悬停续航明显偏短','轴距小、抗风性与稳定性较弱']},
+  camera:{name:'航拍/拍摄',keywords:['航拍','拍摄','摄像','相机','云台','影像','录像','拍照','摄影','航摄','视频','录视频','拍视频','camera','photo','film'],
+    target:{wheelbase:350,arm_len:175,prop_d:8.0,prop_pitch:4.5,kv:1000,voltage:22.2,capacity:5000,n_motors:4,payload:400,blades:2},
+    tactics:['中轴距四电机 + 大桨低 KV，飞行平稳、画面抖动小','预留 400g 载荷给云台相机','大容量 6S 电池保证拍摄时间'],
+    pros:['飞行平稳、悬停余量足，适合稳定取景','载荷与续航兼顾，可挂载云台'],cons:['机体较大较重，不如小机便携','低 KV 大桨机动性一般，不适合激烈穿越']},
+  endurance:{name:'长续航',keywords:['长续航','续航','航时','滞空','长时间','耐久','endurance'],
+    target:{wheelbase:420,arm_len:210,prop_d:10.0,prop_pitch:4.5,kv:800,voltage:22.2,capacity:8000,n_motors:4,payload:100,blades:2},
+    tactics:['大桨低转速，诱导功率降低、悬停效率提高','大容量 6S 电池提供能量','控制载荷，把重量预算让给电池'],
+    pros:['悬停续航最长，单位电量航程高','大桨低转速噪声与振动也更低'],cons:['电池很重，起飞重量大','盘载虽低但动作偏慢，不适合快速机动']},
+  payload:{name:'重载/运输',keywords:['载重','重载','载荷','运输','货运','物流','拉货','带货','负重','payload','cargo'],
+    target:{wheelbase:700,arm_len:350,prop_d:10.0,prop_pitch:5.0,kv:800,voltage:22.2,capacity:10000,n_motors:6,payload:1200,blades:3},
+    tactics:['大轴距六电机，把拉力分配到更多桨盘','大桨大电池支撑大载荷与足够推重比','提高桨距换取更大拉力'],
+    pros:['最大拉力与可携带重量最高','六电机冗余，单电机失效时仍有机会维持'],cons:['体积与重量都最大，机动性差','盘载高、响应慢，耗电也快']},
+  racer:{name:'竞速/机动',keywords:['竞速','穿越','速度','极速','快速','机动','灵敏','敏捷','fpv','racing','racer'],
+    target:{wheelbase:220,arm_len:110,prop_d:5.0,prop_pitch:4.3,kv:2400,voltage:14.8,capacity:1300,n_motors:4,payload:0,blades:3},
+    tactics:['小轴距高 KV，推重比高、姿态响应快','轻载荷小电池，降低转动惯量','三叶桨兼顾拉力与跟随性'],
+    pros:['推重比高、机动性最好，加速与转向凌厉','结构紧凑'],cons:['续航最短，需要频繁更换电池','小桨高转速噪声大，稳定性弱于大轴距机']},
+  stability:{name:'稳定/抗风',keywords:['稳定','平稳','抗风','稳','平稳性','stability','stable'],
+    target:{wheelbase:450,arm_len:225,prop_d:9.0,prop_pitch:4.2,kv:900,voltage:22.2,capacity:5000,n_motors:4,payload:200,blades:4},
+    tactics:['加大轴距，增大稳定力臂','四叶大桨提高盘面刚度与阻尼，抗风更好','低 KV 大桨让油门变化更平缓'],
+    pros:['稳定性指标最高，悬停更稳、抗风更好','四叶桨提供更好的姿态阻尼'],cons:['多一片桨与更大机架增加重量和阻力','机动响应不如小机灵活']},
+  lowcost:{name:'低成本',keywords:['低成本','便宜','经济','入门','省钱','性价比','cheap','budget'],
+    target:{wheelbase:220,arm_len:110,prop_d:5.0,prop_pitch:4.0,kv:2000,voltage:14.8,capacity:1300,n_motors:4,payload:0,blades:2},
+    tactics:['沿用 4S 电池与标准电机，零件最通用便宜','小轴距小桨，材料用量少','双叶桨、空载，减少不必要的成本'],
+    pros:['零件通用、整机最便宜，维修门槛低','结构简单，适合教学入门'],cons:['载荷、续航与稳定性都只是够用','不适合专业拍摄或重载任务']},
+  quiet:{name:'低噪',keywords:['静音','低噪','噪声','噪音','安静','降噪','quiet','silent'],
+    target:{wheelbase:450,arm_len:225,prop_d:10.0,prop_pitch:3.8,kv:700,voltage:14.8,capacity:5000,n_motors:4,payload:200,blades:2},
+    tactics:['大桨低 KV 低转速，桨尖线速度降下来','双叶桨减少噪声源','适度加大轴距避免干涉'],
+    pros:['桨尖速度低，噪声与振动最小','大桨低速悬停效率好'],cons:['低转速拉力有限，推重比与机动性偏保守','大桨大轴距不便携']},
+};
+const DESIGN_CONFLICTS=[['light','payload','轻量化与重载目标冲突'],['light','endurance','轻量化与长续航目标冲突'],
+  ['light','stability','轻量化与稳定/抗风目标冲突'],['racer','endurance','竞速与长续航目标冲突'],
+  ['racer','quiet','竞速与低噪目标冲突'],['lowcost','camera','低成本与专业航拍目标冲突']];
+const EMPHASIS=['为主','主要','优先','重点','核心','首要','最关键'], NEGATION=['不','无','别','非','无需','不需要'];
+function clampSnap(k,v){
+  const c=PARAMS[k],lo=c.min,hi=c.max,step=c.step;
+  v=Math.max(lo,Math.min(hi,v));
+  if(k==='n_motors'||k==='blades')v=Math.round(v);
+  if(k==='n_motors')v=v>=5?6:4;
+  if(k==='blades')v=Math.max(2,Math.min(4,v));
+  return Math.round(Math.round(v/step)*step*1000)/1000;
+}
+function normalizeP(p){
+  const q={...p};
+  q.wheelbase=clampSnap('wheelbase',q.wheelbase);
+  q.arm_len=clampSnap('arm_len',q.wheelbase/2);
+  q.n_motors=clampSnap('n_motors',q.n_motors);
+  q.blades=clampSnap('blades',q.blades);
+  for(const k of ['prop_d','prop_pitch','kv','voltage','capacity','payload'])q[k]=clampSnap(k,q[k]);
+  return q;
+}
+function parseNeeds(text){
+  const s=(text||'').trim().toLowerCase(),found={};
+  for(const [key,g] of Object.entries(DESIGN_GOALS)){
+    let weight=0,hits=[];
+    for(const kw of g.keywords){
+      const k=kw.toLowerCase();let start=0;
+      while(true){
+        const idx=s.indexOf(k,start);if(idx<0)break;
+        const before=s.slice(Math.max(0,idx-3),idx);
+        if(NEGATION.some(n=>before.includes(n))){start=idx+k.length;continue;}
+        const after=s.slice(idx+k.length,idx+k.length+4);
+        weight+=EMPHASIS.some(e=>after.includes(e))?1.8:1;
+        hits.push(kw);start=idx+k.length;
+      }
+    }
+    if(weight>0)found[key]={weight,hits};
+  }
+  return Object.entries(found).sort((a,b)=>b[1].weight-a[1].weight).map(([k,v])=>({key:k,weight:v.weight,hits:v.hits}));
+}
+function numericOverrides(text,p){
+  const s=(text||'').toLowerCase(),out={};
+  let m=s.match(/(?:载重|载荷|能带|带货)[^0-9]{0,4}([0-9.]+)\s*(kg|公斤|g|克)?/);
+  if(m){let v=parseFloat(m[1]);if((m[2]||'').startsWith('k')||m[2]==='公斤')v*=1000;out.payload=clampSnap('payload',v);}
+  m=s.match(/(?:续航|航时)[^0-9]{0,4}([0-9.]+)\s*(分钟|min|分)/);
+  if(m)out.capacity=clampSnap('capacity',1000+parseFloat(m[1])*300);
+  return out;
+}
+function maxPropIn(wb,n){const gap=n===4?wb/Math.SQRT2:wb/2/Math.SQRT2*1.05;return gap/25.4;}
+function repairP(p){
+  let q=normalizeP(p);
+  for(let it=0;it<80;it++){
+    const m=solve(q),maxProp=maxPropIn(q.wheelbase,q.n_motors);
+    if(m.ok&&m.twr>=1.15&&m.tip<=.75*343)break;
+    if(m.clearance.overlap)q.prop_d=clampSnap('prop_d',Math.min(q.prop_d,maxProp*.93));
+    else if(m.tip>.75*343){q.kv=clampSnap('kv',q.kv-100);q.voltage=clampSnap('voltage',q.voltage-.4);}
+    else if(m.twr<1.15||m.hover>.87){
+      if(q.prop_d<Math.min(11,maxProp*.92))q.prop_d=clampSnap('prop_d',q.prop_d+.3);
+      else if(q.voltage<25.2)q.voltage=clampSnap('voltage',q.voltage+.7);
+      else if(q.kv<2600)q.kv=clampSnap('kv',q.kv+100);
+      else if(q.payload>0)q.payload=clampSnap('payload',q.payload-50);
+      else if(q.capacity>1000)q.capacity=clampSnap('capacity',q.capacity-100);
+      else break;
+    }else break;
+  }
+  return normalizeP(q);
+}
+function designFromText(text){
+  const needs=parseNeeds(text),fallback=needs.length===0;
+  const active=fallback?[{key:'balanced',weight:1}]:needs.map(n=>({key:n.key,weight:n.weight}));
+  const total=active.reduce((a,b)=>a+b.weight,0);
+  const merged={};
+  for(const key of Object.keys(BALANCED))merged[key]=active.reduce((a,b)=>a+DESIGN_GOALS[b.key].target[key]*b.weight,0)/total;
+  Object.assign(merged,numericOverrides(text,merged));
+  const params=repairP(merged),m=solve(params);
+  const names=active.map(a=>DESIGN_GOALS[a.key].name);
+  const title=names.slice(0,2).join('+').replace(/\//g,'')+'方案';
+  const tactics=[],pros=[],cons=[];
+  for(const a of active){const g=DESIGN_GOALS[a.key];tactics.push(...g.tactics);pros.push(...g.pros);cons.push(...g.cons);}
+  const keys=new Set(active.map(a=>a.key));
+  DESIGN_CONFLICTS.forEach(([a,b,note])=>{if(keys.has(a)&&keys.has(b))cons.push(note+'，本方案按需求权重折中');});
+  pros.push(`实测推重比 ${m.twr.toFixed(2)}、悬停续航 ${m.endurance.toFixed(1)} 分钟`);
+  if(m.twr<1.5)cons.push(`推重比仅 ${m.twr.toFixed(2)}，爬升余量有限`);
+  if(m.endurance<8)cons.push(`悬停续航仅 ${m.endurance.toFixed(1)} 分钟，需备电池`);
+  if(m.tip>.75*343)cons.push('桨尖线速度偏高，噪声与效率受影响');
+  m.warnings.forEach(w=>{if(!cons.includes(w))cons.push(w);});
+  const UNITS={wheelbase:'mm',arm_len:'mm',prop_d:'in',prop_pitch:'in',kv:'rpm/V',voltage:'V',capacity:'mAh',n_motors:'个',payload:'g',blades:'片'};
+  const changes=Object.keys(PARAMS).filter(k=>Math.abs(BALANCED[k]-params[k])>1e-9)
+    .map(k=>({key:k,name:PARAMS[k].n,from:BALANCED[k],to:params[k],unit:UNITS[k]}));
+  const summary='已识别需求：'+names.join('、')+'。据此把参数调整到 '+params.wheelbase.toFixed(0)+'mm 轴距 / '+params.prop_d.toFixed(1)+'in 桨 / '+params.capacity.toFixed(0)+'mAh 电池，'+(m.ok?'方案可飞。':'当前参数仍无法起飞，请调整需求。');
+  return {params,goals:active.map(a=>({key:a.key,name:DESIGN_GOALS[a.key].name,weight:Math.round(a.weight*100)/100})),
+    title,summary,tactics,pros:[...new Set(pros)],cons:[...new Set(cons)],changes,
+    metrics:{ok:m.ok,warnings:m.warnings,twr:+m.twr.toFixed(2),endurance:+m.endurance.toFixed(1),
+      stability:+m.stability.toFixed(0),agility:+m.agility.toFixed(0),totalMass:+m.mass.total.toFixed(0),score:m.score},
+    flyable:m.ok,fallback};
+}
+
 /* ============ 状态 ============ */
-const state={params:{...DEFAULT},preset:'racer',m:null,running:true,explode:0,parts:{},route:{playing:false,t:0,curve:null,line:null,dots:[],dur:26,active:false}};
+const state={params:{...DEFAULT},preset:'racer',m:null,running:true,explode:0,parts:{},route:{playing:false,t:0,curve:null,line:null,dots:[],dur:26,active:false},autoDesign:null,autoPrev:null};
 const fly={x:0,y:0,z:0,vx:0,vy:0,vz:0,pitch:0,roll:0,yaw:0,tp:0,tr:0,ty:0,thr:0,bat:100,trail:[],dead:false};
 const keys={},btnHeld={},btnPointers={},axisKeys=new Set();
 let axisTest=null;
@@ -1223,6 +1390,56 @@ function loop(ts){
   stepDemo(dt);stepFlight(dt);spinCompareProps(dt);controls.update();renderer.render(scene,camera);
 }
 
+/* ============ 自主调控设计 UI ============ */
+function renderDesignResult(r){
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const lis=a=>'<ul>'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+  const mm=r.metrics;
+  const changes=`<table class="dsTable"><tr><th>参数</th><th>基线 → 方案</th></tr>`+
+    r.changes.map(c=>`<tr><td>${esc(c.name)}</td><td>${c.from} → ${c.to} ${esc(c.unit)}</td></tr>`).join('')+`</table>`;
+  $('designResult').innerHTML=`<div class="dsCard">
+    <div class="dsTitle">${esc(r.title)} <span class="badge${r.flyable?'':' off'}">${r.flyable?'可起飞':'无法起飞'}</span></div>
+    <div class="dsGoals">识别需求：${r.goals.map(g=>esc(g.name)+' ×'+g.weight).join('　')}${r.fallback?'（未识别明确目标，采用均衡基线）':''}</div>
+    <div class="dsSec">${esc(r.summary)}</div>
+    <div class="dsMetrics"><div><span>推重比</span><b>${mm.twr}×</b></div><div><span>续航</span><b>${mm.endurance}min</b></div>
+      <div><span>起飞重</span><b>${mm.totalMass}g</b></div><div><span>稳定性</span><b>${mm.stability}</b></div>
+      <div><span>机动性</span><b>${mm.agility}</b></div><div><span>评分</span><b>${mm.score}</b></div></div>
+    <div class="dsSec"><b>为什么这样调</b>${lis(r.tactics)}</div>
+    <div class="dsSec"><b>参数变化（相对均衡基线）</b>${changes}</div>
+    <div class="dsSec ok"><b>优点</b>${lis(r.pros)}</div>
+    <div class="dsSec bad"><b>缺点 / 取舍</b>${lis(r.cons)}</div>
+  </div>`;
+  const badge=$('designBadge');badge.textContent=r.title;badge.className='badge'+(r.flyable?'':' off');
+}
+function applyDesign(text){
+  if(compare.active)exitCompare();
+  stopDemo();stopRoute();
+  const r=designFromText(text);
+  if(!state.autoPrev)state.autoPrev={params:{...state.params},preset:state.preset};
+  state.autoDesign=r;
+  state.params=repairP(r.params);
+  state.preset='custom';
+  syncParamUI();buildPresets();syncPartsUI();recompute();resetFlight();fitView();
+  renderDesignResult(r);
+  const h=$('flyHint');
+  h.className='alert '+(r.flyable?'ok':'bad');
+  h.textContent=(r.flyable?'已生成并应用「'+r.title+'」：':'「'+r.title+'」仍不可飞：')+r.summary;
+}
+function undoDesign(){
+  if(!state.autoPrev)return;
+  state.params={...state.autoPrev.params};state.preset=state.autoPrev.preset||'racer';
+  state.autoPrev=null;state.autoDesign=null;
+  syncParamUI();buildPresets();syncPartsUI();recompute();resetFlight();fitView();
+  $('designResult').innerHTML='';$('designBadge').textContent='未生成';$('designBadge').className='badge off';
+  $('flyHint').className='alert ok';$('flyHint').textContent='已撤销自主设计方案，回到生成前的参数。';
+}
+$('btnDesign').onclick=()=>applyDesign($('reqText').value);
+$('btnDesignUndo').onclick=undoDesign;
+$('reqExamples').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  $('reqText').value=b.dataset.q;applyDesign(b.dataset.q);
+});
+$('reqText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();applyDesign($('reqText').value);}});
+
 /* ============ 事件绑定与初始化 ============ */
 $('exportJson').onclick=()=>{
   const UNITS={wheelbase:'mm',arm_len:'mm',prop_d:'in',prop_pitch:'in',kv:'rpm/V',voltage:'V',
@@ -1232,6 +1449,9 @@ $('exportJson').onclick=()=>{
     note:'教学级概念设计估算，非 CFD/台架实测；参数与指标均带单位，可直接复核。',
     preset:state.preset,units:UNITS,params:{...state.params},
     parts:{...state.parts},
+    autoDesign:state.autoDesign?{title:state.autoDesign.title,goals:state.autoDesign.goals,
+      summary:state.autoDesign.summary,tactics:state.autoDesign.tactics,
+      pros:state.autoDesign.pros,cons:state.autoDesign.cons}:null,
     metrics:{
       ok:state.m.ok,warnings:state.m.warnings,
       totalMass_g:+state.m.mass.total.toFixed(2),maxThrust_kgf:+(state.m.tMax/9.81).toFixed(3),
