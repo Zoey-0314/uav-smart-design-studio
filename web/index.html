@@ -757,13 +757,18 @@ function buildDroneInto(p,parts,target,opts={}){
   }
   mark(frameG,'frame',[0,-1,0],.6);
 
-  // ③ 电池: 航拍机内嵌腹舱 / 穿越机顶部绑带电池 / 重载机双层大电池
-  const bx=arm*(batt==='s6p'?1.0:.78), stacks=batt==='s6p'?2:1;
-  const batG=groupAt(form==='fpv'?-BL*.14:0,form==='fpv'?3.1:-2.8,0,target);
+  // ③ 电池: 航拍机内嵌机身 / 穿越机顶部绑带 / 重载机机身下方挂电池
+  //    高度以机壳底部为基准贴合, 避免悬空断层(机身加高后旧写死的 -2.8 已不贴合)
+  const bx=arm*(batt==='s6p'?.82:.72), stacks=batt==='s6p'?2:1;
+  // 机壳底部世界高度(近似, 用于挂载件贴合)
+  const shellBottom=form==='heavy'?.5-3.4/2:form==='fpv'?-.15-.45/2:.2-3.6/2;
+  const bh=form==='mini'?1.7:2.2;
+  // fpv 电池绑在机背上方; mini 电池嵌入机壳内部; heavy 电池紧贴机壳底部
+  const batY=form==='fpv'?3.1:form==='mini'?shellBottom+bh*.35:shellBottom-bh*.5;
+  const batG=groupAt(form==='fpv'?-BL*.14:0,batY,0,target);
   for(let s=0;s<stacks;s++){
-    const h=form==='mini'?1.7:2.2;
-    rbox(bx,h,arm*.58,.36,matBattery,0,-s*2.5,0,batG);
-    box(bx*.5,.28,arm*.60,matLED,0,-s*2.5,0,batG);           // 电量指示条
+    rbox(bx,bh,arm*.58,.36,matBattery,0,-s*(bh+.25),0,batG);
+    box(bx*.5,.28,arm*.60,matLED,0,-s*(bh+.25),0,batG);      // 电量指示条
     if(form==='fpv')box(bx*1.06,.18,arm*.64,matHub,0,0,0,batG); // 顶部绑带
   }
   mark(batG,'battery',[form==='fpv'?0:-0.8,form==='fpv'?1:-1,0],1.1);
@@ -834,8 +839,10 @@ function buildDroneInto(p,parts,target,opts={}){
     target.add(blades);if(!cmp)propMeshes.push(blades);else if(opts.props)opts.props.push(blades);mark(blades,'prop',[x,1,z],1.1);
   });
 
-  // ⑥ 起落架: 航拍机低矮滑橇 / 穿越机_small 支脚 / 重载机高腿横撑+吊钩
-  const lgG=groupAt(0,form==='heavy'?-5.6:-3.2,0,target);
+  // ⑥ 起落架: 航拍机低矮滑橇 / 穿越机小支脚 / 重载机高腿横撑+吊钩
+  //    顶部同样贴合机壳底, 消除"零件悬在空中"的断层
+  const lgY=form==='heavy'?shellBottom-2.4:form==='fpv'?shellBottom+.025:shellBottom-.9;
+  const lgG=groupAt(0,lgY,0,target);
   if(form==='heavy'){
     for(const s of [-1,1]){
       const z=s*arm*.40;
@@ -867,7 +874,9 @@ function buildDroneInto(p,parts,target,opts={}){
     mark(camG,'payload',[0,-1,0],1.4);
   }else if(load==='cargo'){
     const s=Math.min(arm*.6,4+p.payload/300);
-    const cg=groupAt(0,form==='heavy'?-8.4:-5.6,0,target);
+    // 货舱挂在起落架横梁下方, 与机身底/起落架连贯(重载机吊运货舱)
+    const cgY=lgY+(form==='heavy'?-4.6:-2.4);
+    const cg=groupAt(0,cgY,0,target);
     rbox(s,s*.7,s,.3,matPayload,0,0,0,cg);
     for(const sx of [-1,1])box(s*1.05,.5,.6,matHub,sx*s*.3,0,0,cg);
     mark(cg,'payload',[0,-1,0],1.6);
