@@ -136,7 +136,7 @@ body.cmp-mode .ctrl,body.cmp-mode .hud,body.cmp-mode .hint,body.cmp-mode #btnUi{
   <h1>无人机智能设计工作台</h1>
   <span class="sub">改零件参数 → 重建机体 → 物理驱动的飞行表现</span>
   <button id="btnTheme" class="theme-btn" title="切换深色/浅色背景">🌙 深色</button>
-  <span class="tag">UAV PARAMETER STUDIO</span>
+  <span class="tag">UAV SMART DESIGN STUDIO</span>
 </header>
 <div class="layout">
   <div class="panel">
@@ -599,15 +599,48 @@ function rbox(w,h,d,r,mat,x,y,z,parent){
 }
 function sphere(rx,ry,rz,mat,x,y,z,parent,seg=20){const g=new THREE.SphereGeometry(1,seg,Math.max(8,seg>>1));g.scale(rx,ry,rz);const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;}
 function torus(r,tube,mat,x,y,z,parent){const m=new THREE.Mesh(new THREE.TorusGeometry(r,tube,8,24),mat);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;}
-// 翼型桨叶: 根部宽、桨尖收窄, 带厚度
-function propBlade(R,mat,parent,phase){
-  const w=Math.max(.7,R*.24);
+// 翼型桨叶: 根部窄、中段宽、桨尖收窄, 每片桨叶末端带橙色警示涂装
+function propBlade(R,mat,parent,phase,tipMat){
+  const w=Math.max(.55,R*.19);
   const s=new THREE.Shape();
-  s.moveTo(0,-w*.3);s.quadraticCurveTo(R*.42,-w,R*.94,-w*.26);
-  s.quadraticCurveTo(R*1.03,0,R*.94,w*.26);s.quadraticCurveTo(R*.42,w,0,w*.3);s.lineTo(0,-w*.3);
-  const g=new THREE.ExtrudeGeometry(s,{depth:.24,bevelEnabled:true,bevelSize:.08,bevelThickness:.06,bevelSegments:2,curveSegments:12});
+  s.moveTo(0,-w*.24);s.quadraticCurveTo(R*.38,-w,R*.90,-w*.21);
+  s.quadraticCurveTo(R*1.02,-w*.05,R*1.02,0);
+  s.quadraticCurveTo(R*1.02,w*.05,R*.90,w*.21);
+  s.quadraticCurveTo(R*.38,w,0,w*.24);s.lineTo(0,-w*.24);
+  const g=new THREE.ExtrudeGeometry(s,{depth:.16,bevelEnabled:true,bevelSize:.05,bevelThickness:.04,bevelSegments:2,curveSegments:14});
   g.rotateX(-Math.PI/2);g.rotateY(phase||0);
-  const m=new THREE.Mesh(g,mat);m.castShadow=true;parent.add(m);return m;
+  const m=new THREE.Mesh(g,mat);m.castShadow=true;parent.add(m);
+  if(tipMat){
+    const t=new THREE.Shape();
+    t.moveTo(R*.86,-w*.23);t.quadraticCurveTo(R*.95,-w*.17,R*1.02,-w*.05);
+    t.quadraticCurveTo(R*1.035,0,R*1.02,w*.05);
+    t.quadraticCurveTo(R*.95,w*.17,R*.86,w*.23);t.lineTo(R*.86,-w*.23);
+    const tg=new THREE.ExtrudeGeometry(t,{depth:.2,bevelEnabled:true,bevelSize:.04,bevelThickness:.03,bevelSegments:1,curveSegments:8});
+    tg.rotateX(-Math.PI/2);tg.rotateY(phase||0);
+    const tm=new THREE.Mesh(tg,tipMat);tm.castShadow=true;parent.add(tm);
+  }
+  return m;
+}
+// 流线型机身壳: 俯视为圆润楔形(机头圆、机尾略收), 沿 Y 方向挤出带倒角
+function aeroShell(L,W,H,mat,x,y,z,parent){
+  const hl=L/2,hw=W/2,s=new THREE.Shape();
+  s.moveTo(-hl*.86,-hw*.70);s.quadraticCurveTo(-hl,-hw*.44,-hl,0);
+  s.quadraticCurveTo(-hl,hw*.44,-hl*.86,hw*.70);
+  s.quadraticCurveTo(-hl*.18,hw,hl*.28,hw*.92);
+  s.quadraticCurveTo(hl*.80,hw*.76,hl,hw*.36);
+  s.quadraticCurveTo(hl*1.05,0,hl,-hw*.36);
+  s.quadraticCurveTo(hl*.80,-hw*.76,hl*.28,-hw*.92);
+  s.quadraticCurveTo(-hl*.18,-hw,-hl*.86,-hw*.70);
+  const dep=Math.max(.2,H-.8);
+  const g=new THREE.ExtrudeGeometry(s,{depth:dep,bevelEnabled:true,bevelThickness:.4,bevelSize:.5,bevelSegments:4,curveSegments:16});
+  g.rotateX(-Math.PI/2);g.translate(0,-dep/2,0);
+  const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
+}
+// 按参数推断真实机型形态: 六轴/大轴距=重载吊运机, 小轴距高KV空载=FPV穿越机, 其余=折叠航拍机
+function formOf(p){
+  if(p.n_motors===6||p.wheelbase>=500)return 'heavy';
+  if(p.wheelbase<=260&&p.kv>=2100&&p.payload<=50)return 'fpv';
+  return 'mini';
 }
 // 十字槽螺丝
 function screwAt(r,h,mat,x,y,z,parent){
@@ -667,74 +700,123 @@ function buildDroneInto(p,parts,target,opts={}){
   const propR=p.prop_d*25.4/2*S;             // 桨半径(场景单位)
   const frame=parts.frame||'plate', motor=parts.motor||'std';
   const batt=parts.battery||'s4', load=parts.payload||'none';
+  const form=formOf(p);                       // mini=折叠航拍 / fpv=穿越机 / heavy=重载吊运
+  // 机身严格收在电机内侧(半长 < R=arm/√2), 参考 Mini 5 Pro / 五寸穿越机 / FC100 的真实机身占比
+  const BL=form==='heavy'?arm*.95:form==='fpv'?arm*1.05:arm*1.18;  // 机身长(+X 机头)
+  const BW=form==='heavy'?arm*.95:form==='fpv'?arm*.58:arm*.76;    // 机身宽
 
-  // ① 流线型机身外壳: 圆角主壳 + 舱盖 + 机头整流罩 + 航灯
-  const BL=arm*1.62, BW=arm*.96;
+  // ① 机身外壳: 按机型还原三类真实无人机的头部与罩壳特征
   const shellG=groupAt(0,.2,0,target);
-  rbox(BL,2.4,BW,1.1,matShell,0,0,0,shellG);
-  rbox(BL*.8,1.0,BW*.76,.45,matFrame2,0,1.55,0,shellG);
-  sphere(BW*.3,1.25,BW*.4,matShell,BL*.47,.1,0,shellG);
-  sphere(.5,.5,.5,matLED,BL*.66,.35,0,shellG);            // 机头航灯
-  cyl(.1,3.2,matChip,-BL*.5,2.3,0,shellG);                // 尾天线
+  if(form==='fpv'){
+    // 五寸穿越机: 上下碳板 + 侧板 + 前置大镜头相机 + 双天线, 无封闭外壳
+    rbox(BL*.86,.45,BW*.82,.18,matChip,0,1.55,0,shellG);
+    rbox(BL*.90,.45,BW*.86,.18,matChip,0,-.35,0,shellG);
+    for(const s of [-1,1])box(BL*.68,1.9,.38,matHub,0,.6,s*BW*.40,shellG);
+    rbox(2.3,2.1,2.6,.3,matHub,BL*.44,1.35,0,shellG);             // 相机保护罩
+    const lens=cyl(.85,1.15,matGlass,BL*.57,1.35,0,shellG);lens.rotation.z=Math.PI/2;
+    const ring=torus(.9,.14,matMotor,BL*.62,1.35,0,shellG);ring.rotation.y=Math.PI/2;
+    for(const s of [-1,1]){const a=cyl(.14,5.4,matWire,-BL*.38,3.6,s*BW*.30,shellG,8);a.rotation.z=s*.28;a.rotation.x=s*.18;}
+  }else if(form==='heavy'){
+    // 重载吊运机: 方正中央舱 + 顶部平台与散热百叶 + 前视传感器 + GPS 塔
+    rbox(BL*.62,3.4,BW*.64,.45,matShell,0,.3,0,shellG);
+    rbox(BL*.74,.55,BW*.74,.28,matFrame2,0,2.25,0,shellG);
+    for(let k=0;k<4;k++)box(.26,.16,BW*.40,matHub,-BL*.22+k*BL*.14,2.55,0,shellG);
+    sphere(BW*.17,.9,BW*.21,matHub,BL*.34,-.25,0,shellG);         // 前视云台舱
+    sphere(.45,.45,.3,matGlass,BL*.44,-.25,0,shellG);
+    cyl(.18,3.0,matChip,-BL*.22,3.95,0,shellG,10);
+    sphere(.62,.32,.62,matMotorDark,-BL*.22,5.45,0,shellG);       // GPS 蘑菇头
+    for(const s of [-1,1])sphere(.38,.38,.38,matLED,BL*.30,1.3,s*BW*.38,shellG);
+  }else{
+    // 折叠航拍机: 流线楔形一体壳 + 同色顶盖 + 圆润机头 + 前视双目 + 机尾散热格栅 + GPS 圆顶
+    aeroShell(BL,BW,3.6,matShell,0,0,0,shellG);
+    aeroShell(BL*.56,BW*.56,.8,matFrame2,-BL*.14,1.95,0,shellG);
+    sphere(BW*.26,1.25,BW*.32,matShell,BL*.40,-.1,0,shellG);
+    for(const s of [-1,1]){                                        // 前视避障双目(露出机头)
+      sphere(.52,.52,.28,matGlass,BL*.50,.55,s*BW*.20,shellG);
+      const r=torus(.56,.09,matMotor,BL*.53,.55,s*BW*.20,shellG);r.rotation.y=Math.PI/2;
+    }
+    for(let k=0;k<3;k++)box(.24,.16,BW*.34,matHub,-BL*.62+k*BL*.07,2.05,0,shellG); // 尾部散热槽
+    sphere(BW*.13,.55,BW*.13,matHub,-BL*.14,2.45,0,shellG);       // 顶部 GPS 圆顶
+    sphere(.36,.36,.36,matLED,BL*.56,-.1,0,shellG);               // 机头航灯
+    cyl(.1,3.0,matChip,-BL*.48,2.55,0,shellG,8);                  // 尾天线
+  }
   mark(shellG,'shell',[0,1,0],.8);
 
-  // ② 机架底板: 平板 / X 型 / 六边形
-  const frameG=groupAt(0,-.6,0,target);
+  // ② 机架底板: 尺寸收在电机内侧(coreR=R*0.72), 保留平板/X型/六边形结构差异
+  const frameG=groupAt(0,-.6,0,target), coreR=R*.72;
   if(frame==='hex'){
-    cyl(arm*.95,1.6,matFrame,0,0,0,frameG,6);
-    rbox(arm*.8,1.2,arm*.8,.3,matFrame2,0,.8,0,frameG);
+    cyl(coreR,1.6,matFrame,0,0,0,frameG,6);
+    rbox(coreR*.8,1.2,coreR*.8,.3,matFrame2,0,.8,0,frameG);
   }else if(frame==='xframe'){
     for(const rot of [Math.PI/4,-Math.PI/4]){
-      const beam=rbox(arm*2.1,1.4,2.4,.5,matFrame,0,0,0,frameG);beam.rotation.y=rot;
+      const beam=rbox(coreR*2,1.4,2.4,.5,matFrame,0,0,0,frameG);beam.rotation.y=rot;
     }
-    rbox(arm*.9,1.2,arm*.9,.35,matFrame2,0,.8,0,frameG);
+    rbox(coreR*.9,1.2,coreR*.9,.35,matFrame2,0,.8,0,frameG);
   }else{
-    rbox(arm*1.5,1.6,arm*1.1,.5,matFrame,0,0,0,frameG);
+    rbox(coreR*1.5,1.6,coreR*1.1,.5,matFrame,0,0,0,frameG);
   }
   mark(frameG,'frame',[0,-1,0],.6);
 
-  // ③ 电池: 容量越大电池盒越大, 大电池叠两层
+  // ③ 电池: 航拍机内嵌腹舱 / 穿越机顶部绑带电池 / 重载机双层大电池
   const bx=arm*(batt==='s6p'?1.0:.78), stacks=batt==='s6p'?2:1;
-  const batG=groupAt(0,-2.8,0,target);
+  const batG=groupAt(form==='fpv'?-BL*.14:0,form==='fpv'?3.1:-2.8,0,target);
   for(let s=0;s<stacks;s++){
-    rbox(bx,2.2,arm*.62,.4,matBattery,0,-s*2.6,0,batG);
-    box(bx*.5,.28,arm*.64,matLED,0,-s*2.6,0,batG);        // 电量指示条
+    const h=form==='mini'?1.7:2.2;
+    rbox(bx,h,arm*.58,.36,matBattery,0,-s*2.5,0,batG);
+    box(bx*.5,.28,arm*.60,matLED,0,-s*2.5,0,batG);           // 电量指示条
+    if(form==='fpv')box(bx*1.06,.18,arm*.64,matHub,0,0,0,batG); // 顶部绑带
   }
-  mark(batG,'battery',[0,-1,0],1.1);
+  mark(batG,'battery',[form==='fpv'?0:-0.8,form==='fpv'?1:-1,0],1.1);
 
   // ④ 电子设备: 飞控板 + IMU + GPS
-  const elecG=groupAt(0,1.0,0,target);
+  const elecG=groupAt(0,form==='fpv'?1.9:1.0,0,target);
   rbox(arm*.46,.35,arm*.42,.12,matPCB,0,0,0,elecG);
   box(arm*.15,.25,arm*.15,matChip,0,.3,0,elecG);          // 主控芯片
   box(arm*.09,.2,arm*.09,matChip,arm*.15,.28,arm*.1,elecG); // IMU 陀螺仪
   rbox(arm*.2,.3,arm*.2,.1,matChip,-arm*.16,.33,0,elecG);  // GPS 模块
   mark(elecG,'electronics',[0,1,0],1.7);
 
-  // ⑤ 每个动力位: 流线机臂 + 电机(散热环/定子) + 轴承 + 十字螺丝 + 电调 + 翼型桨
+  // ⑤ 每个动力位: 按机型区分机臂截面与电机外形 + 轴承 + 十字螺丝 + 电调 + 翼型桨
   const positions=[];
   if(p.n_motors===4){positions.push([R,R],[-R,R],[-R,-R],[R,-R]);}
   else{for(let i=0;i<6;i++){const a=Math.PI*2*i/6;positions.push([Math.cos(a)*R*1.05,Math.sin(a)*R*1.05]);}}
   positions.forEach(([x,z])=>{
     const len=Math.hypot(x,z);
     const armG=groupAt(x/2,-.1,z/2,target);
-    const ag=new THREE.CylinderGeometry(.75,1.5,len,12);ag.rotateZ(Math.PI/2);
-    const am=new THREE.Mesh(ag,matFrame2);am.castShadow=true;armG.add(am);
+    if(form==='fpv'){
+      // 碳纤维扁臂 + 加强筋
+      rbox(len,.72,1.45,.15,matChip,0,0,0,armG);
+      rbox(len*.5,.3,.9,.1,matFrame2,0,.45,0,armG);
+    }else if(form==='mini'){
+      // 扁锥形折叠臂 + 折叠铰链轴
+      const ag=new THREE.CylinderGeometry(.55,1.15,len,10);ag.rotateZ(Math.PI/2);ag.scale(1,.68,1);
+      const am=new THREE.Mesh(ag,matFrame2);am.castShadow=true;armG.add(am);
+      cyl(.95,1.25,matHub,-len*.28,.1,0,armG,12);
+    }else{
+      // 重载粗管臂 + 电机端卡箍
+      const ag=new THREE.CylinderGeometry(1.1,1.85,len,10);ag.rotateZ(Math.PI/2);
+      const am=new THREE.Mesh(ag,matFrame2);am.castShadow=true;armG.add(am);
+      const clamp=cyl(1.95,.8,matMotorDark,len*.36,0,0,armG,12);clamp.rotation.z=Math.PI/2;
+    }
     armG.rotation.y=-Math.atan2(z,x);mark(armG,'frame',[x,0,z],.55);
 
-    const mr=propR*(motor==='power'?.19:motor==='heavy'?.20:.16);
-    const mh=motor==='power'?4.2:motor==='heavy'?4.6:motor==='cruise'?2.8:3.2;
+    const mr=propR*(form==='heavy'?.20:form==='fpv'?.17:.16)*(motor==='power'?1.12:motor==='heavy'?1.08:1);
+    const mh=(form==='heavy'?4.4:form==='fpv'?3.2:2.6)+(motor==='power'?.8:motor==='heavy'?.5:0);
     const motG=groupAt(x,1.6,z,target);
-    cyl(mr,mh,matMotor,0,0,0,motG);
-    for(let k=0;k<3;k++)torus(mr*1.02,.11,matMotorDark,0,-mh/2+.5+k*(mh-1)/2,0,motG); // 散热环
-    cyl(mr*.55,mh*.75,matMotorDark,0,.1,0,motG);                                          // 定子
-    cyl(.34,4.0,matMotorDark,0,2.0,0,motG,12);                                             // 电机输出轴: 顶到桨毂 (世界 y=5.6)
+    cyl(mr*1.08,.55,matMotorDark,0,-mh/2,0,motG,16);                     // 底座法兰
+    cyl(mr,mh,matMotor,0,0,0,motG,16);                                     // 电机钟罩
+    for(let k=0;k<3;k++)torus(mr*1.02,.1,matMotorDark,0,-mh/2+.6+k*(mh-1)/2,0,motG); // 散热环
+    cyl(mr*.88,.32,matMotorDark,0,mh/2+.12,0,motG,16);                    // 顶盖
+    const shaftH=Math.max(1.0,4.0-mh/2);
+    cyl(.34,shaftH,matMotorDark,0,mh/2+shaftH/2,0,motG,12);               // 输出轴顶到桨毂 (世界 y=5.6)
     mark(motG,'motor',[x,.35,z],.85);
 
-    const bearG=groupAt(x,3.3,z,target);
+    const topY=1.6+mh/2;
+    const bearG=groupAt(x,topY+.35,z,target);
     const br=torus(mr*.52,.45,matBearing,0,0,0,bearG);br.rotation.x=Math.PI/2;
     mark(bearG,'bearing',[x,1,z],1.5);
 
-    const screwG=groupAt(x,3.5,z,target);
+    const screwG=groupAt(x,topY+.55,z,target);
     for(let k=0;k<4;k++){const a=k*Math.PI/2+Math.PI/4;screwAt(.5,.6,matScrew,Math.cos(a)*mr*.8,0,Math.sin(a)*mr*.8,screwG);}
     mark(screwG,'screw',[x,1.2,z],1.7);
 
@@ -744,8 +826,7 @@ function buildDroneInto(p,parts,target,opts={}){
     mark(escG,'esc',[x*.6,-.3,z*.6],1.4);
 
     const blades=new THREE.Group();blades.position.set(x,5.6,z);
-    for(let b=0;b<p.blades;b++)propBlade(propR,matProp,blades,b*Math.PI*2/p.blades);
-    sphere(.3,.12,.3,matPropTip,propR*.9,.12,0,blades);    // 桨尖标识
+    for(let b=0;b<p.blades;b++)propBlade(propR,matProp,blades,b*Math.PI*2/p.blades,matPropTip);
     // 桨毂: 夹住所有桨叶根部, 中心与电机输出轴顶端相接
     cyl(propR*.13,.9,matHub,0,.2,0,blades,16);
     cyl(propR*.13,.12,matMotorDark,0,.66,0,blades,16);      // 毂上压盖
@@ -753,17 +834,32 @@ function buildDroneInto(p,parts,target,opts={}){
     target.add(blades);if(!cmp)propMeshes.push(blades);else if(opts.props)opts.props.push(blades);mark(blades,'prop',[x,1,z],1.1);
   });
 
-  // ⑥ 起落架: 两条弯腿 + 橡胶脚垫
-  const lgG=groupAt(0,-4.2,0,target);
-  for(const s of [-1,1]){
-    const l=cyl(.24,4.2,matFrame2,s*arm*.35,-.4,0,lgG);l.rotation.z=s*.18;
-    cyl(.65,.5,matChip,s*arm*.42,-2.4,0,lgG);
+  // ⑥ 起落架: 航拍机低矮滑橇 / 穿越机_small 支脚 / 重载机高腿横撑+吊钩
+  const lgG=groupAt(0,form==='heavy'?-5.6:-3.2,0,target);
+  if(form==='heavy'){
+    for(const s of [-1,1]){
+      const z=s*arm*.40;
+      const l=cyl(.42,6.0,matFrame2,0,-.6,z,lgG);l.rotation.x=s*.10;
+      rbox(arm*.85,.5,.8,.15,matChip,0,-3.6,z,lgG);
+      cyl(.72,.5,matChip,0,-3.95,z,lgG);
+    }
+    box(.6,.6,arm*.84,matFrame2,0,-2.1,0,lgG);              // 横撑
+    cyl(.3,1.2,matMotor,0,-4.4,0,lgG,10);
+    const hook=torus(.8,.22,matMotor,0,-5.1,0,lgG);hook.rotation.y=Math.PI/2;
+  }else if(form==='fpv'){
+    for(const sx of [-1,1])for(const sz of [-1,1])cyl(.26,1.3,matHub,sx*BL*.34,-.7,sz*BW*.34,lgG,8);
+  }else{
+    for(const s of [-1,1]){
+      const z=s*BW*.40;
+      rbox(arm*.72,.4,.55,.12,matHub,BL*.18,-1.1,z,lgG);    // 滑橇
+      cyl(.22,2.0,matFrame2,BL*.04,-.1,z,lgG);              // 支腿
+    }
   }
   mark(lgG,'landing',[0,-1,0],1.3);
 
   // ⑦ 任务载荷: 云台相机(球+镜头+减震球) / 货运舱
   if(load==='cam'){
-    const camG=groupAt(0,-5.4,0,target);
+    const camG=groupAt(form==='mini'?BL*.28:0,form==='fpv'?-4.4:-5.4,0,target);
     sphere(arm*.22,arm*.2,arm*.22,matShell,0,0,0,camG);
     const lens=cyl(arm*.1,arm*.16,matGlass,0,0,arm*.2,camG);lens.rotation.x=Math.PI/2;
     torus(arm*.12,.1,matMotor,0,0,arm*.27,camG);
@@ -771,7 +867,7 @@ function buildDroneInto(p,parts,target,opts={}){
     mark(camG,'payload',[0,-1,0],1.4);
   }else if(load==='cargo'){
     const s=Math.min(arm*.6,4+p.payload/300);
-    const cg=groupAt(0,-5.6,0,target);
+    const cg=groupAt(0,form==='heavy'?-8.4:-5.6,0,target);
     rbox(s,s*.7,s,.3,matPayload,0,0,0,cg);
     for(const sx of [-1,1])box(s*1.05,.5,.6,matHub,sx*s*.3,0,0,cg);
     mark(cg,'payload',[0,-1,0],1.6);
