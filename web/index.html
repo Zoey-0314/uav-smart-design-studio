@@ -39,7 +39,11 @@ input[type=range]{width:100%;accent-color:var(--accent);height:16px}
 .hud .row{background:rgba(13,20,32,.9);border:1px solid var(--line);border-radius:5px;padding:4px 8px;color:var(--fg)}
 .hud .row b{color:var(--accent);font-weight:500}
 .hint{position:absolute;top:10px;right:10px;font-size:11px;color:var(--muted);background:rgba(13,20,32,.9);border:1px solid var(--line);border-radius:5px;padding:5px 9px;pointer-events:none}
-.ctrl{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;background:rgba(13,20,32,.94);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.ctrl{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:3;display:flex;flex-direction:column;align-items:center;gap:5px;background:rgba(13,20,32,.94);border:1px solid var(--line);border-radius:10px;padding:9px 12px;touch-action:none}
+.ctrl.dragging{box-shadow:0 10px 30px rgba(0,0,0,.28);opacity:.97}
+.ctrlHead{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding:0 44px 5px;margin-bottom:2px;border-bottom:1px solid var(--line);font-size:10px;font-family:var(--mono);color:var(--muted);cursor:grab;user-select:none;touch-action:none}
+.ctrlHead .grip{font-size:13px;color:var(--accent);letter-spacing:-2px;line-height:1}
+.ctrl .ctrlHead button{position:absolute;right:0;top:-2px;width:auto;height:20px;padding:0 7px;font-size:10px;font-family:inherit}
 .ctrl .r{display:flex;gap:5px}
 .ctrl button{width:42px;height:32px;padding:0;font-family:var(--mono);font-size:12px}
 .ctrl .lift button{width:56px}
@@ -219,7 +223,8 @@ body.cmp-mode .ctrl,body.cmp-mode .hud,body.cmp-mode .hint,body.cmp-mode #btnUi{
     </div>
     <div class="hint">拖机体=移动位置 · 拖空白=转视角 · 滚轮缩放 · <span class="kbd">WASD</span> 前后左右 · <span class="kbd">Q/E</span> 偏航 · <span class="kbd">空格/Shift</span> 升降 · 任意组合同时按</div>
     <div class="demoCap" id="demoCap"><span class="n" id="demoN">1/6</span><span class="txt" id="demoTxt">准备演示…</span></div>
-    <div class="ctrl">
+    <div class="ctrl" id="ctrlPad">
+      <div class="ctrlHead" id="ctrlHandle" title="按住此处拖动面板；双击归位"><span class="grip">⠿</span><span>飞行操控 · 可拖动</span><button id="btnCtrlDock" title="回到默认位置">归位</button></div>
       <div class="r"><button id="btnF">↑前</button></div>
       <div class="r"><button id="btnL">←左</button><button id="btnB">↓后</button><button id="btnR">右→</button></div>
       <div class="r lift"><button id="btnUp">上升</button><button id="btnDown">下降</button><button id="btnYL">↺偏航</button><button id="btnYR">↻偏航</button></div>
@@ -2076,6 +2081,58 @@ $('btnUi').onclick=toggleUI;
 addEventListener('keydown',e=>{
   if(e.code==='KeyH'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();toggleUI();}
 });
+
+// 飞行操控面板可拖动: 按住标题栏拖到舞台任意位置, 双击标题栏或点「归位」恢复默认
+(()=>{
+  const pad=$('ctrlPad'),handle=$('ctrlHandle'),stage=document.querySelector('.stage'),KEY='uav.ctrl.pos.v1';
+  const clamp=(x,y)=>{
+    const s=stage.getBoundingClientRect(),p=pad.getBoundingClientRect();
+    return [Math.min(Math.max(8,x),Math.max(8,s.width-p.width-8)),Math.min(Math.max(8,y),Math.max(8,s.height-p.height-8))];
+  };
+  const place=(x,y)=>{
+    const [nx,ny]=clamp(x,y);
+    pad.classList.add('floating');
+    pad.style.left=nx+'px';pad.style.top=ny+'px';pad.style.bottom='auto';pad.style.transform='none';
+    try{localStorage.setItem(KEY,JSON.stringify([nx,ny]))}catch{}
+  };
+  const dock=()=>{
+    pad.classList.remove('floating');
+    pad.style.left='';pad.style.top='';pad.style.bottom='';pad.style.transform='';
+    try{localStorage.removeItem(KEY)}catch{}
+  };
+  try{
+    const saved=JSON.parse(localStorage.getItem(KEY)||'null');
+    if(Array.isArray(saved)&&saved.length===2&&Number.isFinite(saved[0])&&Number.isFinite(saved[1]))
+      requestAnimationFrame(()=>place(saved[0],saved[1]));
+  }catch{}
+  addEventListener('resize',()=>{
+    if(!pad.classList.contains('floating'))return;
+    const s=stage.getBoundingClientRect(),p=pad.getBoundingClientRect();
+    place(p.left-s.left,p.top-s.top);
+  });
+  let active=false,sx=0,sy=0,ox=0,oy=0;
+  handle.addEventListener('pointerdown',e=>{
+    if(e.target.closest('button'))return;
+    active=true;
+    const s=stage.getBoundingClientRect(),p=pad.getBoundingClientRect();
+    ox=p.left-s.left;oy=p.top-s.top;sx=e.clientX;sy=e.clientY;
+    handle.setPointerCapture(e.pointerId);pad.classList.add('dragging');
+    e.preventDefault();e.stopPropagation();
+  });
+  addEventListener('pointermove',e=>{
+    if(!active)return;
+    place(ox+e.clientX-sx,oy+e.clientY-sy);
+  });
+  const end=e=>{
+    if(!active)return;
+    active=false;pad.classList.remove('dragging');
+    try{handle.releasePointerCapture(e.pointerId)}catch{}
+  };
+  addEventListener('pointerup',end);
+  addEventListener('pointercancel',end);
+  handle.addEventListener('dblclick',e=>{if(!e.target.closest('button'))dock();});
+  $('btnCtrlDock').onclick=e=>{e.stopPropagation();dock();};
+})();
 
 restoreCloudAuth();    // 线上登录回调优先处理（本地打开时为空操作）
 buildPresets();buildSliders();buildPartUI();recompute();resetFlight();buildRoute();
