@@ -784,7 +784,7 @@ function buildDroneInto(p,parts,target,opts={}){
     sphere(.45,.45,.3,matGlass,BL*.44,-.25,0,shellG);
     for(const s of [-1,1])sphere(.38,.38,.38,matLED,BL*.30,1.3,s*BW*.38,shellG);
   }else{
-    // 折叠航拍机: 流线楔形一体壳 + 同色顶盖 + 圆润机头 + 前视双目 + 机尾散热格栅 + GPS 圆顶
+    // 折叠航拍机: 流线楔形一体壳 + 同色顶盖 + 圆润机头 + 前视双目 + 机头航灯
     aeroShell(BL,BW,3.6,matShell,0,0,0,shellG);
     aeroShell(BL*.56,BW*.56,.8,matFrame2,-BL*.14,1.95,0,shellG);
     sphere(BW*.26,1.25,BW*.32,matShell,BL*.40,-.1,0,shellG);
@@ -792,8 +792,6 @@ function buildDroneInto(p,parts,target,opts={}){
       sphere(.52,.52,.28,matGlass,BL*.50,.55,s*BW*.20,shellG);
       const r=torus(.56,.09,matMotor,BL*.53,.55,s*BW*.20,shellG);r.rotation.y=Math.PI/2;
     }
-    for(let k=0;k<3;k++)box(.24,.16,BW*.34,matHub,-BL*.62+k*BL*.07,2.05,0,shellG); // 尾部散热槽
-    sphere(BW*.13,.55,BW*.13,matHub,-BL*.14,2.45,0,shellG);       // 顶部 GPS 圆顶
     sphere(.36,.36,.36,matLED,BL*.56,-.1,0,shellG);               // 机头航灯
   }
   mark(shellG,'shell',[0,1,0],.8);
