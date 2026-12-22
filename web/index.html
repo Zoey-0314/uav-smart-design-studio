@@ -302,7 +302,8 @@ const THEMES={
       prop:0x0fae86,propTip:0xd8a838,battery:0x8b4fd0,payload:0xe8892a,hub:0x4a5b73,
       screw:0xb6c2d1,bearing:0xd0a02a,pcb:0x1fae5e,chip:0x3a4a5f,wire:0xe04040,glass:0x1a2838,led:0x0fae86},
     part:{shell:'#7287a3',frame:'#2f74bd',battery:'#8b4fd0',electronics:'#1fae5e',motor:'#a9b7c9',
-      bearing:'#d0a02a',screw:'#6c7c90',esc:'#e04040',prop:'#0fae86',landing:'#5c6f87',payload:'#e8892a'},
+      bearing:'#d0a02a',screw:'#6c7c90',esc:'#e04040',prop:'#0fae86',landing:'#5c6f87',payload:'#e8892a',
+      antenna:'#3a4a5f',wire:'#e04040',rigging:'#a9b7c9',damper:'#d8a838',gimbal:'#4a5b73'},
     mass:{frame:0x2f74bd,motors:0x93a2b6,battery:0x8b4fd0,props:0x0fae86,electronics:0x1fae5e,payload:0xe8892a}
   },
   dark:{
@@ -312,13 +313,14 @@ const THEMES={
       prop:0x2fd6a8,propTip:0xffe680,battery:0x9b6bd6,payload:0xf6ad55,hub:0x2b3446,
       screw:0xf2f5fa,bearing:0xf2c14e,pcb:0x3ddc84,chip:0x1c2733,wire:0xff5a4f,glass:0x0a1420,led:0x2fd6a8},
     part:{shell:'#dbe6f2',frame:'#3b82c4',battery:'#9b6bd6',electronics:'#3ddc84',motor:'#c3ccd8',
-      bearing:'#f2c14e',screw:'#f2f5fa',esc:'#ff5a4f',prop:'#2fd6a8',landing:'#8fa4bd',payload:'#f6ad55'},
+      bearing:'#f2c14e',screw:'#f2f5fa',esc:'#ff5a4f',prop:'#2fd6a8',landing:'#8fa4bd',payload:'#f6ad55',
+      antenna:'#1c2733',wire:'#ff5a4f',rigging:'#c3ccd8',damper:'#ffe680',gimbal:'#2b3446'},
     mass:{frame:0x3b82c4,motors:0xc3ccd8,battery:0x9b6bd6,props:0x2fd6a8,electronics:0x3ddc84,payload:0xf6ad55}
   }
 };
 let THEME='light';
 const PART_COLORS={...THEMES.light.part};
-const PART_NAMES={shell:'机身壳',frame:'机架',battery:'电池',electronics:'飞控/IMU',motor:'电机',bearing:'轴承',screw:'螺丝',esc:'电调',prop:'螺旋桨',landing:'起落架',payload:'任务载荷'};
+const PART_NAMES={shell:'机身壳',frame:'机架',battery:'电池',electronics:'飞控/IMU',motor:'电机',bearing:'轴承',screw:'螺丝',esc:'电调',prop:'螺旋桨',landing:'起落架',payload:'任务载荷',antenna:'天线/GPS',wire:'相线',rigging:'吊索具',damper:'减震球',gimbal:'云台相机'};
 const $=id=>document.getElementById(id);
 
 function massBreakdown(p){
@@ -715,7 +717,16 @@ function buildDroneInto(p,parts,target,opts={}){
     rbox(2.3,2.1,2.6,.3,matHub,BL*.44,1.35,0,shellG);             // 相机保护罩
     const lens=cyl(.85,1.15,matGlass,BL*.57,1.35,0,shellG);lens.rotation.z=Math.PI/2;
     const ring=torus(.9,.14,matMotor,BL*.62,1.35,0,shellG);ring.rotation.y=Math.PI/2;
-    for(const s of [-1,1]){const a=cyl(.14,5.4,matWire,-BL*.38,3.6,s*BW*.30,shellG,8);a.rotation.z=s*.28;a.rotation.x=s*.18;}
+    // 双天线: 底座贴在电池顶后部, 天线向后上方倾斜, 不再穿过电池或从侧面乱戳
+    // 独立成组(+y .2 抵消 shellG 偏移)登记为爆炸件, 展开时单独抽出可见
+    const antG=groupAt(0,0,0,target);
+    for(const s of [-1,1]){
+      const ax=-BL*.14-arm*.22, az=s*arm*.18;
+      cyl(.3,.25,matHub,ax,4.45,az,antG,10);          // 天线底座(落电池顶面)
+      const a=cyl(.12,4.6,matWire,ax,6.6,az,antG,8);
+      a.rotation.z=.28;
+    }
+    mark(antG,'antenna',[-.35,1,-.35],1.9);
   }else if(form==='heavy'){
     // 重载吊运机: 方正中央舱 + 顶部平台与散热百叶 + 前视传感器 + GPS 塔
     rbox(BL*.62,3.4,BW*.64,.45,matShell,0,.3,0,shellG);
@@ -723,8 +734,10 @@ function buildDroneInto(p,parts,target,opts={}){
     for(let k=0;k<4;k++)box(.26,.16,BW*.40,matHub,-BL*.22+k*BL*.14,2.55,0,shellG);
     sphere(BW*.17,.9,BW*.21,matHub,BL*.34,-.25,0,shellG);         // 前视云台舱
     sphere(.45,.45,.3,matGlass,BL*.44,-.25,0,shellG);
-    cyl(.18,3.0,matChip,-BL*.22,3.95,0,shellG,10);
-    sphere(.62,.32,.62,matMotorDark,-BL*.22,5.45,0,shellG);       // GPS 蘑菇头
+    const gpsG=groupAt(0,0,0,target);                              // 独立成组(+y .2), 登记为爆炸件单独抽出
+    cyl(.18,2.55,matChip,-BL*.22,4.02,0,gpsG,10);                 // 天线杆底部落在顶板表面, 不扎穿面板
+    sphere(.62,.32,.62,matMotorDark,-BL*.22,5.36,0,gpsG);        // GPS 蘑菇头(贴着杆顶)
+    mark(gpsG,'antenna',[0,1,0],1.9);
     for(const s of [-1,1])sphere(.38,.38,.38,matLED,BL*.30,1.3,s*BW*.38,shellG);
   }else{
     // 折叠航拍机: 流线楔形一体壳 + 同色顶盖 + 圆润机头 + 前视双目 + 机尾散热格栅 + GPS 圆顶
@@ -738,7 +751,9 @@ function buildDroneInto(p,parts,target,opts={}){
     for(let k=0;k<3;k++)box(.24,.16,BW*.34,matHub,-BL*.62+k*BL*.07,2.05,0,shellG); // 尾部散热槽
     sphere(BW*.13,.55,BW*.13,matHub,-BL*.14,2.45,0,shellG);       // 顶部 GPS 圆顶
     sphere(.36,.36,.36,matLED,BL*.56,-.1,0,shellG);               // 机头航灯
-    cyl(.1,3.0,matChip,-BL*.48,2.55,0,shellG,8);                  // 尾天线
+    const tailG=groupAt(0,0,0,target);                             // 独立成组(+y .2), 登记为爆炸件单独抽出
+    cyl(.1,2.2,matChip,-BL*.48,2.6,0,tailG,8);                    // 尾天线(底部落在机壳顶面)
+    mark(tailG,'antenna',[-.4,1,-.2],1.9);
   }
   mark(shellG,'shell',[0,1,0],.8);
 
@@ -827,8 +842,13 @@ function buildDroneInto(p,parts,target,opts={}){
 
     const escG=groupAt(x*.72,.2,z*.72,target);
     rbox(1.4,.5,1,.14,matChip,0,0,0,escG);
-    wire([[0,0,0],[x*.12,1.2,z*.12],[x*.06,1.8,z*.06]],matWire,escG,.14);
     mark(escG,'esc',[x*.6,-.3,z*.6],1.4);
+    // 相线从电调沿机臂贴着走到电机底座, 两端都落在实体上(旧版终点指向空中会看到红棒悬空)
+    // 独立登记为 wire 零件, 展开时随电调一起抽出, 在图例中有独立色标
+    const wireG=groupAt(0,0,0,target);
+    const mhLocal=(form==='heavy'?4.4:form==='fpv'?3.2:2.6)+(motor==='power'?.8:motor==='heavy'?.5:0);
+    wire([[x*.72,.2,z*.72],[x*.86,.55,z*.86],[x,1.6-mhLocal/2,z]],matWire,wireG,.13);
+    mark(wireG,'wire',[x*.6,-.3,z*.6],1.5);
 
     const blades=new THREE.Group();blades.position.set(x,5.6,z);
     for(let b=0;b<p.blades;b++)propBlade(propR,matProp,blades,b*Math.PI*2/p.blades,matPropTip);
@@ -850,9 +870,7 @@ function buildDroneInto(p,parts,target,opts={}){
       rbox(arm*.85,.5,.8,.15,matChip,0,-3.6,z,lgG);
       cyl(.72,.5,matChip,0,-3.95,z,lgG);
     }
-    box(.6,.6,arm*.84,matFrame2,0,-2.1,0,lgG);              // 横撑
-    cyl(.3,1.2,matMotor,0,-4.4,0,lgG,10);
-    const hook=torus(.8,.22,matMotor,0,-5.1,0,lgG);hook.rotation.y=Math.PI/2;
+    box(.6,.6,arm*.84,matFrame2,0,-2.1,0,lgG);              // 横撑(吊运承力梁)
   }else if(form==='fpv'){
     for(const sx of [-1,1])for(const sz of [-1,1])cyl(.26,1.3,matHub,sx*BL*.34,-.7,sz*BW*.34,lgG,8);
   }else{
@@ -867,18 +885,37 @@ function buildDroneInto(p,parts,target,opts={}){
   // ⑦ 任务载荷: 云台相机(球+镜头+减震球) / 货运舱
   if(load==='cam'){
     const camG=groupAt(form==='mini'?BL*.28:0,form==='fpv'?-4.4:-5.4,0,target);
-    sphere(arm*.22,arm*.2,arm*.22,matShell,0,0,0,camG);
-    const lens=cyl(arm*.1,arm*.16,matGlass,0,0,arm*.2,camG);lens.rotation.x=Math.PI/2;
-    torus(arm*.12,.1,matMotor,0,0,arm*.27,camG);
-    for(const dx of [-1,1])for(const dz of [-1,1])sphere(.32,.32,.32,matPropTip,dx*arm*.2,.5,dz*arm*.2,camG);
-    mark(camG,'payload',[0,-1,0],1.4);
+    // 云台相机球收紧到 arm*.15(旧 arm*.22 几乎盖住机身), 镜头/环按球径等比缩小
+    const cr=arm*.15;
+    sphere(cr,cr*.9,cr,matShell,0,0,0,camG);
+    const lens=cyl(cr*.46,cr*.7,matGlass,0,0,cr*.92,camG);lens.rotation.x=Math.PI/2;
+    torus(cr*.55,.09,matMotor,0,0,cr,camG);
+    mark(camG,'gimbal',[0,-1,0],1.4);
+    // 减震球贴在球壳上沿四角(旧版悬在球外), 独立登记为 damper 零件, 展开时与云台分离可见
+    const dr=cr*.72, dy=cr*.55;
+    const dampG=groupAt(0,0,0,target);
+    for(const dx of [-1,1])for(const dz of [-1,1])
+      sphere(.26,.26,.26,matPropTip,camG.position.x+dx*dr,camG.position.y+dy,dz*dr,dampG);
+    mark(dampG,'damper',[0,-1,.3],1.9);
   }else if(load==='cargo'){
     const s=Math.min(arm*.6,4+p.payload/300);
-    // 货舱挂在起落架横梁下方, 与机身底/起落架连贯(重载机吊运货舱)
-    const cgY=lgY+(form==='heavy'?-4.6:-2.4);
+    const heavy=form==='heavy';
+    // 货舱挂在起落架横梁下方。重载机用完整吊具(吊杆+吊环+四角吊索), 不再让货舱浮空
+    const cgY=lgY+(heavy?-6.6:-2.4);
     const cg=groupAt(0,cgY,0,target);
     rbox(s,s*.7,s,.3,matPayload,0,0,0,cg);
     for(const sx of [-1,1])box(s*1.05,.5,.6,matHub,sx*s*.3,0,0,cg);
+    if(heavy){
+      const rigG=groupAt(0,0,0,target);          // 吊具独立成组, 登记为爆炸件, 展开时与货舱分离可见
+      const beamY=lgY-2.1;                       // 横撑世界高度
+      const topY=cgY+s*.35;                      // 货舱顶面
+      const ringY=(beamY+topY)/2;                // 吊环居中
+      cyl(.3,ringY-beamY,matMotor,0,(beamY+ringY)/2,0,rigG,10);    // 吊杆接横撑
+      torus(.55,.18,matMotor,0,ringY,0,rigG);                     // 吊环
+      for(const sx of [-1,1])for(const sz of [-1,1])              // 四角吊索连到货舱
+        wire([[0,ringY-.2,0],[sx*s*.32,topY+.7,sz*s*.32],[sx*s*.42,topY,sz*s*.42]],matMotor,rigG,.14);
+      mark(rigG,'rigging',[0,-1,0],1.2);
+    }
     mark(cg,'payload',[0,-1,0],1.6);
   }
 
@@ -892,9 +929,17 @@ function buildDroneInto(p,parts,target,opts={}){
     makeLabel('轴承',PART_COLORS.bearing,R+5,3,-R-5,[1,.2,-1],1.5);
     makeLabel('螺丝',PART_COLORS.screw,R+7,-3,R+4,[1,-.4,1],1.7);
     makeLabel('电调',PART_COLORS.esc,-R*.7,0,R*.9,[-1,-.2,1],1.2);
+    makeLabel('相线',PART_COLORS.wire,-R-8,1,-R*.5,[-1,-.2,-1],1.6);
     makeLabel('螺旋桨',PART_COLORS.prop,R+5,12,R+5,[1,1,1],1.6);
+    makeLabel('天线/GPS',PART_COLORS.antenna,-arm*1.3,11,arm*.6,[-1,1,1],1.9);
     makeLabel('起落架',PART_COLORS.landing,0,-10,-arm*.9,[0,-1,-1],1.5);
-    if(load!=='none')  makeLabel('载荷',PART_COLORS.payload,0,-12,arm*.7,[0,-1,1],1.8);
+    if(load==='cam'){
+      makeLabel('云台相机',PART_COLORS.gimbal,arm*.7,-11,arm*.9,[1,-1,1],1.6);
+      makeLabel('减震球',PART_COLORS.damper,-arm*.6,-13,arm*.8,[-1,-1,1],1.9);
+    }else if(load==='cargo'){
+      makeLabel('货舱',PART_COLORS.payload,0,-14,arm*.9,[0,-1,1],1.8);
+      if(form==='heavy')makeLabel('吊索具',PART_COLORS.rigging,arm*.9,-12,-arm*.7,[1,-1,-1],1.3);
+    }
   }
   if(!cmp){adaptViewToSize();applyExplode();}
 }
@@ -964,7 +1009,7 @@ function applyVariant(g,k){
 }
 function updateExplodeLegend(){
   const legend=Object.entries(PART_COLORS).map(([k,c])=>`<span><i class="dot" style="background:${c}"></i>${PART_NAMES[k]}</span>`).join('　');
-  $('explodeLegend').innerHTML=legend+'<br>展开后可见内部小零件：<b style="color:var(--fg)">飞控/IMU、电调与导线、轴承、十字槽螺丝</b>等；拖滑块观察它们如何装回整机。';
+  $('explodeLegend').innerHTML=legend+'<br>展开后可见内部小零件：<b style="color:var(--fg)">飞控/IMU、电调与相线、轴承、十字槽螺丝、GPS天线、云台与减震球、吊索具</b>等；拖滑块观察它们如何装回整机。';
 }
 function buildPartUI(){
   $('partGroups').innerHTML='';
