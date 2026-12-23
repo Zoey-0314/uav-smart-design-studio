@@ -143,9 +143,9 @@ body.cmp-mode .ctrl,body.cmp-mode .hud,body.cmp-mode .hint,body.cmp-mode #btnUi{
 #engDialog p{font-size:12px;color:var(--muted)}
 #engDialog #checkSummary{border-left:3px solid var(--accent);padding:8px 12px;background:var(--card2);color:var(--fg)}
 #engDialog summary{cursor:pointer;font-weight:600}
-#checkInputs{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));margin:10px 0}
-#checkInputs label{font-size:12px;color:var(--muted)}
-#checkInputs input{display:block;border:1px solid var(--line);border-radius:5px;padding:7px;width:100%;background:var(--card2);color:var(--fg)}
+#mateInputs,#checkInputs{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));margin:10px 0}
+#mateInputs label,#checkInputs label{font-size:12px;color:var(--muted)}
+#mateInputs select,#mateInputs input,#checkInputs input{display:block;border:1px solid var(--line);border-radius:5px;padding:7px;width:100%;background:var(--card2);color:var(--fg)}
 .checkTable{max-height:335px;overflow:auto;margin:10px 0 16px;border:1px solid var(--line);border-radius:7px}
 .checkTable table{border-collapse:collapse;width:100%;text-align:left;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .checkTable th,.checkTable td{padding:7px 10px;border-bottom:1px solid var(--line)}
@@ -295,6 +295,15 @@ body.inspecting :is(.hud,.hint,.ctrl,#btnUi),body:is(.hide-ui,.cmp-mode,.inspect
   <div class="checkTop"><strong id="checkTitle">机械校核与装配清单</strong><button id="runScan" class="acc">全机干涉扫描</button><button id="saveMesh" disabled>导出候选 CSV</button><button id="saveBom">导出 BOM</button><button id="closeCheck">关闭</button></div>
   <div class="checkBody"><p id="checkSummary"></p>
   <details open><summary>工艺与载荷假设 · 可调整</summary><form id="checkInputs"></form></details>
+  <details><summary>来料试配 · 核对现有螺钉与内螺纹</summary>
+    <p>选择连接位置后输入来料尺寸，按上述公差单独试算。下方整机校核与 BOM 保留设计选型。</p>
+    <form id="mateInputs">
+      <label>连接位置<select id="jointChoice"></select></label>
+      <label>内螺纹公称直径 mm<input required type="number" min=".1" step="any" id="testD"></label>
+      <label>内螺纹螺距 mm<input required type="number" min=".01" step="any" id="testP"></label>
+      <label>螺母厚或有效牙深 mm<input required type="number" min=".01" step="any" id="testDepth"></label>
+      <label>头下长或轴端外伸 mm<input required type="number" min=".01" step="any" id="testLen"></label>
+    </form><p id="mateResult" aria-live="polite"></p></details>
   <div id="checkOut"></div></div>
 </dialog>
 <script type="module">
@@ -972,7 +981,7 @@ function inside(a,b){
   cast(meshTree(a));return hits.length%2===1;
 }
 function inspectSolids(solids){
-  const rows=[],ordered=solids.slice().sort((a,b)=>a.box.min.x-b.box.min.x);
+  const rows=[],pairIds=new Map(),ordered=solids.slice().sort((a,b)=>a.box.min.x-b.box.min.x);
   let candidates=0;
   for(let i=0;i<ordered.length;i++){
     const a=ordered[i];
@@ -988,10 +997,11 @@ function inspectSolids(solids){
       const xyz=overlap.getCenter(new THREE.Vector3()).multiplyScalar(10).toArray().map(v=>v.toFixed(1));
       const group=a.part===b.part?'同类构件':a.part==='screw'||b.part==='screw'?'紧固接触':'跨部件';
       rows.push([group,a.title+' #'+a.id,b.title+' #'+b.id,kind,xyz.join(' / ')]);
+      pairIds.set(rows[rows.length-1],[a.id,b.id]);
     }
   }
   rows.sort((a,b)=>Number(b[0]==='跨部件')-Number(a[0]==='跨部件'));
-  return {count:solids.length,candidates,rows};
+  return {count:solids.length,candidates,rows,pairIds,solids:solids.map(({geo,matrix,box})=>({geo,matrix,box}))};
 }
 function sweep(solids,tol){
   const disks=propMeshes.map((pg,i)=>{
@@ -1024,6 +1034,91 @@ function sweep(solids,tol){
   });
   return {pairs,risks};
 }
+// 只借用原网格几何，使用扫描时的矩阵。局部视窗仅在操作时重绘。
+let preview;
+function previewPair(i){
+  const host=$('pairView');
+  if(!preview){
+    const r=new THREE.WebGLRenderer({alpha:true,antialias:true});
+    const view=new THREE.Scene(),cam=new THREE.PerspectiveCamera(38,1,.01,1500);
+    const orbit=new OrbitControls(cam,r.domElement);
+    orbit.addEventListener('change',()=>r.render(view,cam));
+    const lamp=new THREE.DirectionalLight(0xffffff,2);lamp.position.set(8,6,3);
+    view.add(lamp,new THREE.HemisphereLight(0xffffff,0xcdd5e3,1.7));
+    const parts=new THREE.Group();view.add(parts);
+    const materials=[0x1664bf,0xf57919].map(color=>new THREE.MeshPhongMaterial({
+      color,side:THREE.DoubleSide,transparent:true,opacity:.77,depthWrite:false
+    }));
+    preview={r,view,cam,orbit,parts,materials};
+    r.domElement.style.cssText='width:100%;height:245px;display:block;cursor:grab';
+  }
+  const {r,view,cam,orbit,parts,materials}=preview;
+  const row=scanResult.rows[i],both=scanResult.pairIds.get(row).map(id=>scanResult.solids[id-1]);
+  host.replaceChildren(r.domElement);parts.clear();
+  $('pairLabel').textContent='蓝色 '+row[1]+'　/　橙色 '+row[2]+'　· 拖动旋转，滚轮缩放';
+  const bounds=new THREE.Box3();
+  both.forEach((s,k)=>{
+    const m=new THREE.Mesh(s.geo,materials[k]);m.applyMatrix4(s.matrix);parts.add(m);bounds.union(s.box);
+  });
+  const w=host.clientWidth,h=245;r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();
+  bounds.getCenter(orbit.target);
+  cam.position.copy(orbit.target).addScaledVector(new THREE.Vector3(1,.75,.68).normalize(),
+    bounds.getSize(new THREE.Vector3()).length()*1.72/Math.min(1,cam.aspect));
+  orbit.update();r.render(view,cam);
+}
+function setupPairs(panel){
+  const {rows}=scanResult;
+  if(!rows.length)return;
+  const details=panel.querySelector('details'),body=panel.querySelector('tbody');
+  const controls=document.createElement('div');
+  controls.innerHTML='<p id="pairLabel">点击任意一行的定位按钮，查看这两个零件。</p><div id="pairView"></div>';
+  details.querySelector('summary').after(controls);
+  const head=document.createElement('th');head.textContent='三维复核';
+  panel.querySelector('thead tr').prepend(head);
+  [...body.rows].forEach((tr,i)=>{
+    const button=document.createElement('button');button.textContent='定位';
+    button.onclick=()=>{previewPair(i);$('pairView').scrollIntoView({block:'center'});};
+    tr.insertCell(0).append(button);
+  });
+  for(const name of ['全部',...new Set(rows.map(x=>x[0]))]){
+    const button=document.createElement('button');
+    button.textContent=name+' '+rows.filter(x=>name==='全部'||x[0]===name).length;
+    button.onclick=()=>{
+      [...body.rows].forEach((tr,i)=>tr.hidden=name!=='全部'&&rows[i][0]!==name);
+      for(const b of controls.querySelectorAll('button'))b.classList.toggle('on',b===button);
+      $('pairView').replaceChildren();$('pairLabel').textContent='点击定位查看两个零件。';
+      body.closest('.checkTable').scrollTop=0;
+    };
+    controls.append(button);
+  }
+}
+// 来料试配独立于设计选型，不改三维模型或 BOM。
+function prepareMate(){
+  const joints=[...assembly.joints.values()],sel=$('jointChoice');
+  sel.replaceChildren(...joints.map((j,i)=>new Option(j.name+' · M'+j.d+' × '+j.pitch,i)));
+  function reset(){
+    const j=joints[sel.selectedIndex];
+    $('testD').value=j.d;$('testP').value=j.pitch;
+    $('testDepth').value=Number(j.depth.toFixed(3));
+    $('testLen').value=Number(j.len.toFixed(3));
+    checkMate();
+  }
+  sel.onchange=reset;reset();
+}
+function checkMate(){
+  const j=[...assembly.joints.values()][$('jointChoice').selectedIndex],out=$('mateResult');
+  if(!j)return;
+  if(!$('checkInputs').checkValidity()||!$('mateInputs').checkValidity()){
+    out.textContent='请检查公差和试配尺寸。';return;
+  }
+  const mate=$('testD').valueAsNumber,matePitch=$('testP').valueAsNumber;
+  const result=checkJoint({...j,mate,matePitch,depth:$('testDepth').valueAsNumber,len:$('testLen').valueAsNumber},optsCheck());
+  out.textContent=(result.issues.join('、')||'假设内满足')+'。'+
+    (j.d===mate&&j.pitch===matePitch?'最短旋合 '+Math.max(0,result.engage).toFixed(2)+' mm，'+
+    (result.nut?'最小露出 ':'最小底隙 ')+result.margin.toFixed(2)+' mm。':'请核对内外螺纹公称直径与螺距。');
+}
+$('mateInputs').oninput=checkMate;
+$('mateInputs').onsubmit=e=>e.preventDefault();
 // 螺纹中径按 ISO 965-2:2024 表 1、2 的正常旋合长度组。
 // 采用最坏情况尺寸链，夹层总厚、螺钉长度、螺母厚或可用牙深分别取公差。
 function checkJoint(j,opt){
@@ -1118,7 +1213,7 @@ function renderCheck(){
     '<h3>02　机臂静力估算</h3><p>单臂等效悬臂梁，端部集中力。臂根至电机中心 '+a.L.toFixed(2)+' mm，'+a.desc+'。采用外形下限、内孔和长度上限。σ = FLh/(2I)，δ = FL³/(3EI)，裕量比 = 许用应力 / σ。</p>'+
     table(['工况','力 N','弯矩 N·mm','I mm⁴','弯应力 MPa','挠度 mm','裕量比','判定'],r.stress)+
     '<p>材料参数为可编辑示例。锥臂取最小截面等效，未计孔边集中、复材铺层、接头柔度、扭转、疲劳及冲击。此处为梁计算，未运行有限元。</p>'+
-    '<h3>03　旋翼扫掠与静态装配</h3><p>以实际桨叶最外顶点计算半径。每副桨中心和半径各取一次最大偏差。扫掠圆柱与其他零件的包围盒重叠仅提示复核。</p>'+
+    '<h3>03　旋翼扫掠与静态装配</h3><p>'+(state.params.n_motors===6?'六轴沿用项目的相邻电机间距公式，中心至电机为轴距参数 × 1.05 / (2√2)，与标称支臂长有差异。':'')+'以实际桨叶最外顶点计算半径。每副桨中心和半径各取一次最大偏差。扫掠圆柱与其他零件的包围盒重叠仅提示复核。</p>'+
     table(['旋翼 A','旋翼 B','名义间隙 mm','最小间隙 mm','判定'],r.swept.pairs)+
     (r.swept.risks.length?table(['旋翼','扫掠包围盒候选'],r.swept.risks):'<p>未发现扫掠圆柱与外部件包围盒重叠。</p>')+
     '<div id="meshOut"></div><h3>04　装配 BOM</h3><p>按当前模型统计，组件按套计数，螺纹件及配套垫圈分列。尺寸与孔深为设计选值，采购前须复核。质量沿用原模型估算，未逐件称量。</p>'+table(bomHeaders,bomRows());
@@ -1132,14 +1227,15 @@ function showScan(){
   const {count,candidates,rows}=scanResult;
   panel.innerHTML='<p>合拢状态共 '+count+' 个实体网格，覆盖 '+(count*(count-1)/2)+' 对，包围盒筛出 '+candidates+' 对，三角面相交或疑似内含 '+rows.length+' 对。含紧固、嵌装及同件组合，逐项复核后才能判断真实干涉。共面、开口网格及运动过程可能漏检。</p>'+
     '<details><summary>查看候选明细（坐标原点为机身中心）</summary>'+table(scanHeaders,rows)+'</details>';
+  setupPairs(panel);
 }
 $('checkInputs').innerHTML=checkFields.map(([k,name,v,min,max])=>'<label>'+name+'<input required type="number" step="any" min="'+min+'" max="'+max+'" id="ec_'+k+'" value="'+v+'"></label>').join('');
-$('checkInputs').oninput=renderCheck;
+$('checkInputs').oninput=()=>{renderCheck();checkMate();};
 $('checkInputs').onsubmit=e=>e.preventDefault();
 $('openCheck').onclick=()=>{
   if(compare.active)exitCompare();
   endDetail();stopDemo();
-  $('engDialog').showModal();renderCheck();
+  $('engDialog').showModal();prepareMate();renderCheck();$('engDialog').scrollTop=0;
 };
 $('stageCheck').onclick=()=>$('openCheck').click();
 $('quickBom').onclick=()=>$('saveBom').click();
@@ -1200,7 +1296,7 @@ function applyExplode(){
 function groupAt(x,y,z,parent){const g=new THREE.Group();g.position.set(x,y,z);parent.add(g);return g;}
 function buildDroneInto(p,parts,target,opts={}){
   const previousAssembly=assembly;
-  if(!opts.compare){endDetail();scanResult=null;}
+  if(!opts.compare){endDetail();scanResult=null;preview?.parts.clear();}
   assembly={items:new Map(),joints:new Map(),points:new Map(),arm:null};
   const cmp=!!opts.compare, S=1/10;   // cmp=true: 对比展示机, 不污染主机体动画/爆炸/相机
   // 重建前先清空旧机体: 否则每次调参都会把整机(含桨叶)再叠一遍,
@@ -1246,6 +1342,7 @@ function buildDroneInto(p,parts,target,opts={}){
     sphere(.36,.36,.36,matLED,BL*.56,-.1,0,shellG);               // 机头航灯
   }
   if(form==='fpv'){
+    part('机身','双头内螺纹隔柱','M2 × 0.4 · 6H · 长 15.2 mm',4);
     for(const a of [-1,1])for(const b of [-1,1]){
       const x=a*BL*.365,z=b*BW*.32;
       cyl(.21,1.52,matMotor,x,.6,z,shellG);
@@ -1320,7 +1417,7 @@ function buildDroneInto(p,parts,target,opts={}){
   else mark(batG,'battery',form==='fpv'?[0,1,0]:[-1,-.32,0],form==='fpv'?1.1:arm*.105);
 
   // ④ 电子设备: 飞控板 + IMU + GPS
-  const elecG=groupAt(0,form==='fpv'?1.9:1.0,0,target);
+  const elecG=groupAt(0,form==='fpv'?.82:1.1,0,target);
   rbox(arm*.46,.35,arm*.42,.12,matPCB,0,0,0,elecG);
   box(arm*.15,.25,arm*.15,matChip,0,.3,0,elecG);          // 主控芯片
   box(arm*.09,.2,arm*.09,matChip,arm*.15,.28,arm*.1,elecG); // IMU 陀螺仪
@@ -1339,7 +1436,7 @@ function buildDroneInto(p,parts,target,opts={}){
   const inner=heavy?b*.78:0,shape=heavy?'圆管':mini?'椭圆':'矩形';
   const desc=shape+(heavy?' Ø'+b.toFixed(2)+' / Ø'+inner.toFixed(2):' '+b.toFixed(2)+' × '+h.toFixed(2))+' mm';
   assembly.arm={shape,b,h,inner,L:(len-root)*10,desc};
-  part('机架','机臂',desc+' · 根至轴 '+assembly.arm.L.toFixed(1)+' mm',N);
+  part('机架','机臂',desc+' · 中心至轴 '+(len*10).toFixed(1)+' mm · 根至轴 '+assembly.arm.L.toFixed(1)+' mm',N);
   part('机架',heavy?'管臂卡箍':mini?'铰链及衬套':'上、下压板','配套加工',N*(heavy?2:1),'套');
   part('动力','电机法兰座','厚 '+plateH*10+' mm · 4 × Ø'+metric[md][6]+' · 分度圆 Ø'+(mr*15.6).toFixed(2)+' mm',N);
   part('动力','电机本体',p.kv+' KV',N);
@@ -1400,17 +1497,17 @@ function buildDroneInto(p,parts,target,opts={}){
       const spoke=groupAt(0,height-.05,0,mg);spoke.rotation.y=k*Math.PI/4;
       box(mr*.54,.19,mr*.13,matMotor,mr*.61,0,0,spoke);
     }
-    const bearing=mark(groupAt(0,height+.03,0,mg),'bearing',[0,1,0],.22);
+    const bearing=mark(groupAt(0,height+.20,0,mg),'bearing',[0,1,0],.22);
     ringAt(bearing,0,0,0,sr,mr*.235,.3,matScrew);
     ringAt(bearing,0,0,0,mr*.39,mr*.48,.3,matMotor);
     for(let i=0;i<12;i++){
       const t=i*Math.PI/6,r=mr*.076;
       sphere(r,r,r,matBearing,mr*.313*Math.cos(t),0,mr*.313*Math.sin(t),bearing,10);
     }
-    const shaft=cyl(sr,plane+shaftEnd-height,matMotorDark,0,(height+plane+shaftEnd)/2,0,mg,24);
+    const shaft=cyl(sr,plane+shaftEnd-height+.14,matMotorDark,0,(height-.14+plane+shaftEnd)/2,0,mg,24);
     shaft.userData.shaftIndex=index;shaft.name='输出轴';
-    const sleeve=mark(groupAt(0,height+.18,0,mg),'bearing',[0,1,0],.35);
-    const sleeveH=plane-.24-height-.18;
+    const sleeve=mark(groupAt(0,height+.35,0,mg),'bearing',[0,1,0],.35);
+    const sleeveH=plane-.24-height-.35;
     ringAt(sleeve,0,sleeveH/2,0,sr,mr*.29,sleeveH,matMotor);
     const blades=mark(groupAt(0,plane,0,mg),'prop',[0,1,0],.60);
     for(let k=0;k<p.blades;k++)propBlade(propR,matProp,blades,k*Math.PI*2/p.blades,matPropTip,sr+.105);
@@ -2618,7 +2715,7 @@ $('btnPause').onclick=()=>{state.running=!state.running;syncPauseUI();};
 $('btnExplode').onclick=()=>{
   stopDemo();
   state.explode=state.explode>.02?0:.85;
-  applyExplode();
+  applyExplode();frameDetail();
 };
 $('explodeRange').oninput=e=>{stopDemo();state.explode=parseFloat(e.target.value)/100;applyExplode();frameDetail();};
 $('btnRoute').onclick=()=>{stopDemo();toggleRoute();};$('btnRouteStage').onclick=()=>{stopDemo();toggleRoute();};
